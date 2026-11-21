@@ -3,7 +3,6 @@ use std::sync::Arc;
 use futures_util::StreamExt;
 use tokio::net::TcpStream;
 use tokio::select;
-use tokio::time::sleep;
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -19,6 +18,7 @@ use twitch_oauth2::{TwitchToken, UserToken};
 
 use crate::config::TwitchConfig;
 use crate::ingress::platform::{EventSink, PlatformService};
+use crate::ingress::reconnect::run_with_reconnect;
 use crate::ingress::twitch_auth::TwitchAuthService;
 use crate::platform::PlatformCredentialService;
 use domain::error::ingress::PlatformError;
@@ -193,35 +193,22 @@ where
 
     async fn run(&self, sink: EventSink, shutdown: CancellationToken) -> Result<(), PlatformError> {
         let helix = self.auth.helix();
-
-        let mut delay = TWITCH_RECONNECT_INITIAL_DELAY;
-        loop {
-            if shutdown.is_cancelled() {
-                return Ok(());
-            }
-            let token = self.auth.user_token().await?;
-            select! {
-                biased;
-                _ = shutdown.cancelled() => return Ok(()),
-                outcome = self.consume_loop(&helix, &token, sink.clone(), self.platform, &shutdown) => {
-                    match outcome {
-                        Err(PlatformError::Cancelled) => return Ok(()),
-                        Ok(()) => return Ok(()),
-                        Err(e) => {
-                            tracing::warn!(
-                                "twitch eventsub stopped: {e}; reconnecting in {delay:?}"
-                            );
-                            select! {
-                                biased;
-                                _ = shutdown.cancelled() => return Ok(()),
-                                _ = sleep(delay) => {},
-                            }
-                            delay = (delay * 2).min(TWITCH_RECONNECT_MAX_DELAY);
-                        }
-                    }
+        run_with_reconnect(
+            "twitch eventsub",
+            TWITCH_RECONNECT_INITIAL_DELAY,
+            TWITCH_RECONNECT_MAX_DELAY,
+            &shutdown,
+            |token| {
+                let sink = sink.clone();
+                let helix = helix.clone();
+                async move {
+                    let user_token = self.auth.user_token().await?;
+                    self.consume_loop(&helix, &user_token, sink, self.platform, &token)
+                        .await
                 }
-            }
-        }
+            },
+        )
+        .await
     }
 }
 

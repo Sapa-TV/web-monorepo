@@ -1,6 +1,7 @@
 pub mod credentials;
 pub mod event;
 pub mod platform;
+pub(crate) mod reconnect;
 pub mod service;
 pub mod supervisor;
 pub mod twitch;

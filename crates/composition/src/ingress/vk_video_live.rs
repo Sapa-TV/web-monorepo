@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use tokio::select;
-use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 use vk_video_live::api;
 use vk_video_live::error::Error as VkError;
@@ -10,6 +9,7 @@ use vk_video_live::pubsub::{PUBSUB_URL, PubSub};
 use vk_video_live::transport::Transport;
 
 use crate::ingress::platform::{EventSink, PlatformService};
+use crate::ingress::reconnect::run_with_reconnect;
 use crate::ingress::vk_video_live_auth::{VkTransport, VkVideoLiveAuthService};
 use crate::stream::StreamStatus;
 use domain::error::ingress::PlatformError;
@@ -133,33 +133,17 @@ where
     }
 
     async fn run(&self, sink: EventSink, shutdown: CancellationToken) -> Result<(), PlatformError> {
-        let mut delay = VK_RECONNECT_INITIAL_DELAY;
-        loop {
-            if shutdown.is_cancelled() {
-                return Ok(());
-            }
-            select! {
-                biased;
-                _ = shutdown.cancelled() => return Ok(()),
-                outcome = self.consume_loop(sink.clone(), &shutdown) => {
-                    match outcome {
-                        Err(PlatformError::Cancelled) => return Ok(()),
-                        Ok(()) => return Ok(()),
-                        Err(e) => {
-                            tracing::warn!(
-                                "vk video live stopped: {e}; reconnecting in {delay:?}"
-                            );
-                            select! {
-                                biased;
-                                _ = shutdown.cancelled() => return Ok(()),
-                                _ = sleep(delay) => {},
-                            }
-                            delay = (delay * 2).min(VK_RECONNECT_MAX_DELAY);
-                        }
-                    }
-                }
-            }
-        }
+        run_with_reconnect(
+            "vk video live",
+            VK_RECONNECT_INITIAL_DELAY,
+            VK_RECONNECT_MAX_DELAY,
+            &shutdown,
+            |token| {
+                let sink = sink.clone();
+                async move { self.consume_loop(sink, &token).await }
+            },
+        )
+        .await
     }
 }
 
