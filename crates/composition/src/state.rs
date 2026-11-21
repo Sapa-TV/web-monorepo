@@ -22,7 +22,7 @@ use domain::orders::service::{GameOrderService, MovieOrderService, VipService};
 use domain::push::service::PushService;
 use domain::queue::publisher::BroadcastEventPublisher;
 use domain::queue::service::QueueService;
-use domain::random::StandartRandomProvider;
+use domain::random::StandardRandomProvider;
 use domain::roulette::machine::RouletteService;
 use domain::roulette::rarity_service::RarityService;
 use domain::roulette::slot_service::RouletteSlotService;
@@ -109,7 +109,7 @@ pub struct AppState {
 
 #[non_exhaustive]
 pub struct AppStateBuilder {
-    random: StandartRandomProvider,
+    random: StandardRandomProvider,
     pool: SqlitePool,
     config: Arc<AppConfigStore>,
     credentials_repo: Arc<SqlitePlatformCredentialRepository>,
@@ -120,7 +120,7 @@ pub struct AppStateBuilder {
 
 impl AppStateBuilder {
     pub fn new(
-        random: StandartRandomProvider,
+        random: StandardRandomProvider,
         config: Arc<AppConfigStore>,
         credentials_repo: Arc<SqlitePlatformCredentialRepository>,
         pool: SqlitePool,

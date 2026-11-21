@@ -8,7 +8,7 @@ use crate::state::{AppConfigStore, AppState, AppStateBuilder};
 use domain::config::settings::SharedSettings;
 use domain::queue::publisher::BroadcastEventPublisher;
 use domain::queue::service::QueueService;
-use domain::random::StandartRandomProvider;
+use domain::random::StandardRandomProvider;
 use domain::roulette::machine::RouletteService;
 use domain::roulette::rarity_service::RarityService;
 use domain::roulette::slot_service::RouletteSlotService;
@@ -73,7 +73,7 @@ pub async fn test_services_inmemory() -> (InMemoryServices, Arc<InMemoryQueueRep
             .await
             .expect("failed to build in-memory rarity service"),
     );
-    let roulette = RouletteService::new(Arc::clone(&slot_service), StandartRandomProvider::new());
+    let roulette = RouletteService::new(Arc::clone(&slot_service), StandardRandomProvider::new());
     let queue_service = Arc::new(QueueService::new(
         Arc::clone(&queue_repo),
         Arc::clone(&rarity_service),
@@ -111,7 +111,7 @@ async fn build_state(
     let credentials_repo = Arc::new(SqlitePlatformCredentialRepository::new(pool.clone()));
 
     let mut builder = AppStateBuilder::new(
-        StandartRandomProvider::new(),
+        StandardRandomProvider::new(),
         config_store,
         credentials_repo,
         pool,

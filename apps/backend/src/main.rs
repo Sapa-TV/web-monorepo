@@ -14,7 +14,7 @@ use axum::http::{HeaderValue, Method, header};
 use composition::config::store::ConfigStore;
 use composition::ingress::supervisor::IngressSupervisor;
 use composition::state::AppStateBuilder;
-use domain::random::StandartRandomProvider;
+use domain::random::StandardRandomProvider;
 use storage_sqlite::config::SqliteConfigRepository;
 use storage_sqlite::connect_from_env;
 use storage_sqlite::platform_credential::SqlitePlatformCredentialRepository;
@@ -39,7 +39,7 @@ async fn main() {
             .await
             .expect("failed to load config");
     let state = AppStateBuilder::new(
-        StandartRandomProvider::new(),
+        StandardRandomProvider::new(),
         Arc::clone(&config_store),
         Arc::clone(&credentials_repo),
         pool,

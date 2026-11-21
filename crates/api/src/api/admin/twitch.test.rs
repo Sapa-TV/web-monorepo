@@ -10,7 +10,7 @@ use composition::config::static_config::StaticConfig;
 use composition::config::store::ConfigStore;
 use composition::config::twitch::TwitchConfig;
 use composition::state::{AppState, AppStateBuilder};
-use domain::random::StandartRandomProvider;
+use domain::random::StandardRandomProvider;
 use model::config::runtime::RuntimeConfig;
 use storage_sqlite::config::SqliteConfigRepository;
 use storage_sqlite::platform_credential::SqlitePlatformCredentialRepository;
@@ -29,7 +29,7 @@ async fn state_with_twitch() -> AppState {
         Arc::new(SqliteConfigRepository::new(pool.clone())),
     ));
     AppStateBuilder::new(
-        StandartRandomProvider::new(),
+        StandardRandomProvider::new(),
         config_store,
         Arc::new(SqlitePlatformCredentialRepository::new(pool.clone())),
         pool,

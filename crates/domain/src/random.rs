@@ -4,21 +4,21 @@ use crate::roulette::machine::RandomProvider;
 
 #[derive(Clone)]
 #[non_exhaustive]
-pub struct StandartRandomProvider;
+pub struct StandardRandomProvider;
 
-impl StandartRandomProvider {
+impl StandardRandomProvider {
     pub fn new() -> Self {
         Self
     }
 }
 
-impl Default for StandartRandomProvider {
+impl Default for StandardRandomProvider {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl RandomProvider for StandartRandomProvider {
+impl RandomProvider for StandardRandomProvider {
     fn next(&self) -> f64 {
         rand::rng().random()
     }

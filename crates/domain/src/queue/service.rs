@@ -7,7 +7,7 @@ use crate::config::settings::SharedSettings;
 use crate::error::QueueServiceError;
 use crate::queue::events::{SpinEvent, SpinEventPublisher};
 use crate::queue::publisher::BroadcastEventPublisher;
-use crate::random::StandartRandomProvider;
+use crate::random::StandardRandomProvider;
 use crate::roulette::machine::RouletteService;
 use crate::roulette::rarity_service::RarityService;
 use model::consts::queue::MAX_PAGE_LIMIT;
@@ -18,7 +18,7 @@ use model::roulette::repository::RouletteSlotRepository;
 use model::roulette::slot::RouletteSlot;
 use model::user::UserId;
 
-type Roulette<R> = RouletteService<StandartRandomProvider, Arc<R>>;
+type Roulette<R> = RouletteService<StandardRandomProvider, Arc<R>>;
 
 #[non_exhaustive]
 pub struct QueueService<Q, R, S>
