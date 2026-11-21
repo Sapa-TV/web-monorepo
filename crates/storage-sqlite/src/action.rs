@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::SqlitePool;
 
-use crate::map_err;
+use crate::{db_uint, map_err, parse_db_json};
 use model::actions::action::{Action, ActionId, ActionKind};
 use model::actions::repository::ActionRepository;
 use model::error::RepositoryError;
@@ -17,11 +17,6 @@ impl SqliteActionRepository {
     }
 }
 
-fn parse_kind(kind: &str) -> Result<ActionKind, RepositoryError> {
-    serde_json::from_str(kind)
-        .map_err(|e| RepositoryError::Database(format!("invalid action kind: {e}")))
-}
-
 fn action_from_row(
     id: i64,
     name: String,
@@ -31,9 +26,9 @@ fn action_from_row(
     updated_at: DateTime<Utc>,
 ) -> Result<Action, RepositoryError> {
     Ok(Action::new(
-        ActionId::new(id as u32),
+        ActionId::new(db_uint(id, "action id")?),
         name,
-        parse_kind(&kind)?,
+        parse_db_json(&kind, "action kind")?,
         enabled,
         created_at,
         updated_at,
@@ -63,7 +58,7 @@ impl ActionRepository for SqliteActionRepository {
         .await
         .map_err(map_err)?;
         Ok(Action::new(
-            ActionId::new(row.id as u32),
+            ActionId::new(db_uint(row.id, "action id")?),
             name.to_string(),
             kind,
             enabled,

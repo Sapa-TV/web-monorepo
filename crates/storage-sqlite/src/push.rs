@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::SqlitePool;
 
-use crate::map_err;
+use crate::{db_uint, map_err};
 use model::error::RepositoryError;
 use model::push::repository::PushSubscriptionRepository;
 use model::push::{NewPushSubscription, PushSubscription, PushSubscriptionId};
@@ -50,7 +50,7 @@ impl PushSubscriptionRepository for SqlitePushSubscriptionRepository {
         .fetch_one(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(map_row(
+        map_row(
             row.id,
             row.user_id,
             row.endpoint,
@@ -60,7 +60,7 @@ impl PushSubscriptionRepository for SqlitePushSubscriptionRepository {
             row.created_at,
             row.last_seen_at,
             row.failure_count,
-        ))
+        )
     }
 
     async fn list_all(&self) -> Result<Vec<PushSubscription>, RepositoryError> {
@@ -74,8 +74,7 @@ impl PushSubscriptionRepository for SqlitePushSubscriptionRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 map_row(
                     row.id,
@@ -89,7 +88,7 @@ impl PushSubscriptionRepository for SqlitePushSubscriptionRepository {
                     row.failure_count,
                 )
             })
-            .collect())
+            .collect()
     }
 
     async fn list_by_user(
@@ -107,8 +106,7 @@ impl PushSubscriptionRepository for SqlitePushSubscriptionRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
                 map_row(
                     row.id,
@@ -122,7 +120,7 @@ impl PushSubscriptionRepository for SqlitePushSubscriptionRepository {
                     row.failure_count,
                 )
             })
-            .collect())
+            .collect()
     }
 
     async fn delete_by_user_and_endpoint(
@@ -184,18 +182,18 @@ fn map_row(
     created_at: DateTime<Utc>,
     last_seen_at: DateTime<Utc>,
     failure_count: i64,
-) -> PushSubscription {
-    PushSubscription::new(
-        PushSubscriptionId::new(id as u32),
-        UserId::new(user_id as u32),
+) -> Result<PushSubscription, RepositoryError> {
+    Ok(PushSubscription::new(
+        PushSubscriptionId::new(db_uint(id, "subscription id")?),
+        UserId::new(db_uint(user_id, "user id")?),
         endpoint,
         p256dh,
         auth,
         user_agent,
         created_at,
         last_seen_at,
-        failure_count as u32,
-    )
+        db_uint(failure_count, "failure count")?,
+    ))
 }
 
 #[cfg(test)]

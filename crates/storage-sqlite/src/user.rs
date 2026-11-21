@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::SqlitePool;
 
-use crate::{conflict_on_unique, map_err};
+use crate::{conflict_on_unique, db_uint, map_err};
 use model::error::RepositoryError;
 use model::platform::PlatformId;
 use model::user::repository::UserRepository;
@@ -32,7 +32,7 @@ impl UserRepository for SqliteUserRepository {
         .await
         .map_err(map_err)?;
         Ok(User::new(
-            UserId::new(row.id as u32),
+            UserId::new(db_uint(row.id, "user id")?),
             display_name.to_string(),
             now,
             now,
@@ -57,14 +57,15 @@ impl UserRepository for SqliteUserRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(row.map(|row| {
-            User::new(
-                UserId::new(row.id as u32),
+        row.map(|row| {
+            Ok(User::new(
+                UserId::new(db_uint(row.id, "user id")?),
                 row.display_name,
                 row.created_at,
                 row.updated_at,
-            )
-        }))
+            ))
+        })
+        .transpose()
     }
 
     async fn get_by_id(&self, id: UserId) -> Result<Option<User>, RepositoryError> {
@@ -78,14 +79,15 @@ impl UserRepository for SqliteUserRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(row.map(|row| {
-            User::new(
-                UserId::new(row.id as u32),
+        row.map(|row| {
+            Ok(User::new(
+                UserId::new(db_uint(row.id, "user id")?),
                 row.display_name,
                 row.created_at,
                 row.updated_at,
-            )
-        }))
+            ))
+        })
+        .transpose()
     }
 
     async fn get_platforms(&self, user_id: UserId) -> Result<Vec<UserPlatform>, RepositoryError> {
@@ -99,18 +101,17 @@ impl UserRepository for SqliteUserRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
-                UserPlatform::new(
-                    UserPlatformId::new(row.id as u32),
-                    UserId::new(row.user_id as u32),
-                    PlatformId::new(row.platform_id as u32),
+                Ok(UserPlatform::new(
+                    UserPlatformId::new(db_uint(row.id, "platform link id")?),
+                    UserId::new(db_uint(row.user_id, "user id")?),
+                    PlatformId::new(db_uint(row.platform_id, "platform id")?),
                     row.platform_user_id,
                     row.platform_username,
-                )
+                ))
             })
-            .collect())
+            .collect()
     }
 
     async fn link_platform(
@@ -143,7 +144,7 @@ impl UserRepository for SqliteUserRepository {
         .map_err(map_err)?;
         tx.commit().await.map_err(map_err)?;
         Ok(UserPlatform::new(
-            UserPlatformId::new(link.id as u32),
+            UserPlatformId::new(db_uint(link.id, "platform link id")?),
             user_id,
             platform_id,
             platform_user_id.to_string(),
@@ -168,14 +169,15 @@ impl UserRepository for SqliteUserRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(row.map(|row| {
-            User::new(
-                UserId::new(row.id as u32),
+        row.map(|row| {
+            Ok(User::new(
+                UserId::new(db_uint(row.id, "user id")?),
                 row.display_name,
                 row.created_at,
                 row.updated_at,
-            )
-        }))
+            ))
+        })
+        .transpose()
     }
 
     async fn update_platform_username(
@@ -210,9 +212,9 @@ impl UserRepository for SqliteUserRepository {
         .map_err(map_err)?;
         tx.commit().await.map_err(map_err)?;
         Ok(Some(UserPlatform::new(
-            UserPlatformId::new(link.id as u32),
-            UserId::new(link.user_id as u32),
-            PlatformId::new(link.platform_id as u32),
+            UserPlatformId::new(db_uint(link.id, "platform link id")?),
+            UserId::new(db_uint(link.user_id, "user id")?),
+            PlatformId::new(db_uint(link.platform_id, "platform id")?),
             link.platform_user_id,
             platform_username.to_string(),
         )))

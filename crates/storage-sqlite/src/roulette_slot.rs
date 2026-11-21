@@ -1,6 +1,6 @@
 use sqlx::SqlitePool;
 
-use crate::map_err;
+use crate::{db_uint, map_err};
 use model::error::RepositoryError;
 use model::roulette::rarity::RarityId;
 use model::roulette::repository::RouletteSlotRepository;
@@ -29,18 +29,17 @@ impl RouletteSlotRepository for SqliteRouletteSlotRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
-                RouletteSlot::new(
-                    RouletteSlotId::new(row.id as u32),
+                Ok(RouletteSlot::new(
+                    RouletteSlotId::new(db_uint(row.id, "roulette slot id")?),
                     row.name,
-                    RarityId::new(row.rarity_id as u32),
-                    row.weight as u64,
+                    RarityId::new(db_uint(row.rarity_id, "rarity id")?),
+                    db_uint(row.weight, "roulette slot weight")?,
                     row.action,
-                )
+                ))
             })
-            .collect())
+            .collect()
     }
 
     async fn save(&self, slot: RouletteSlot) -> Result<RouletteSlot, RepositoryError> {
@@ -57,7 +56,7 @@ impl RouletteSlotRepository for SqliteRouletteSlotRepository {
         .await
         .map_err(map_err)?;
         Ok(RouletteSlot::new(
-            RouletteSlotId::new(row.id as u32),
+            RouletteSlotId::new(db_uint(row.id, "roulette slot id")?),
             slot.name,
             slot.rarity_id,
             slot.weight,
@@ -80,15 +79,16 @@ impl RouletteSlotRepository for SqliteRouletteSlotRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(row.map(|row| {
-            RouletteSlot::new(
-                RouletteSlotId::new(row.id as u32),
+        row.map(|row| {
+            Ok(RouletteSlot::new(
+                RouletteSlotId::new(db_uint(row.id, "roulette slot id")?),
                 slot.name.clone(),
                 slot.rarity_id,
                 slot.weight,
                 slot.action.clone(),
-            )
-        }))
+            ))
+        })
+        .transpose()
     }
 
     async fn delete(&self, id: RouletteSlotId) -> Result<bool, RepositoryError> {

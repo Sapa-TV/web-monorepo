@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::SqlitePool;
 
-use crate::map_err;
+use crate::{db_uint, map_err, parse_db_enum, parse_db_json};
 use model::actions::ActionId;
 use model::error::RepositoryError;
 use model::event::RuleTrigger;
@@ -23,16 +23,6 @@ fn trigger_to_str(trigger: RuleTrigger) -> &'static str {
     <&'static str>::from(&trigger)
 }
 
-fn trigger_from_str(trigger: &str) -> Result<RuleTrigger, RepositoryError> {
-    RuleTrigger::try_from(trigger)
-        .map_err(|_| RepositoryError::Database(format!("invalid rule trigger: {trigger}")))
-}
-
-fn parse_conditions(conditions: &str) -> Result<RuleConditions, RepositoryError> {
-    serde_json::from_str(conditions)
-        .map_err(|e| RepositoryError::Database(format!("invalid rule conditions: {e}")))
-}
-
 struct RuleRow {
     id: i64,
     name: String,
@@ -44,18 +34,19 @@ struct RuleRow {
     updated_at: DateTime<Utc>,
 }
 
-impl RuleRow {
-    fn into_rule(self) -> Result<Rule, RepositoryError> {
-        let trigger = trigger_from_str(&self.trigger_kind)?;
-        Ok(Rule::new(
-            RuleId::new(self.id as u32),
-            self.name,
-            self.enabled,
-            trigger,
-            parse_conditions(&self.conditions)?,
-            ActionId::new(self.action_id as u32),
-            self.created_at,
-            self.updated_at,
+impl TryFrom<RuleRow> for Rule {
+    type Error = RepositoryError;
+
+    fn try_from(row: RuleRow) -> Result<Self, Self::Error> {
+        Ok(Self::new(
+            RuleId::new(db_uint(row.id, "rule id")?),
+            row.name,
+            row.enabled,
+            parse_db_enum(&row.trigger_kind, "rule trigger")?,
+            parse_db_json(&row.conditions, "rule conditions")?,
+            ActionId::new(db_uint(row.action_id, "rule action id")?),
+            row.created_at,
+            row.updated_at,
         ))
     }
 }
@@ -89,7 +80,7 @@ impl RuleRepository for SqliteRuleRepository {
         .await
         .map_err(map_err)?;
         Ok(Rule::new(
-            RuleId::new(row.id as u32),
+            RuleId::new(db_uint(row.id, "rule id")?),
             name.to_string(),
             enabled,
             trigger,
@@ -111,7 +102,7 @@ impl RuleRepository for SqliteRuleRepository {
         .await
         .map_err(map_err)?;
         match row {
-            Some(row) => Ok(Some(row.into_rule()?)),
+            Some(row) => Ok(Some(Rule::try_from(row)?)),
             None => Ok(None),
         }
     }
@@ -126,7 +117,7 @@ impl RuleRepository for SqliteRuleRepository {
         .await
         .map_err(map_err)?;
         rows.into_iter()
-            .map(|row| row.into_rule())
+            .map(Rule::try_from)
             .collect::<Result<Vec<_>, _>>()
     }
 

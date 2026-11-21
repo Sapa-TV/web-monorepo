@@ -3462,6 +3462,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "model",
+ "serde",
  "serde_json",
  "sqlx",
  "tokio",

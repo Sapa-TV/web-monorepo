@@ -24,10 +24,13 @@ pub mod push;
 pub mod queue;
 pub mod rarity;
 pub mod roulette_slot;
+mod row;
 pub mod rule;
 pub mod session;
 pub mod user;
 pub mod vip_record;
+
+pub(crate) use row::{db_opt_uint, db_uint, parse_db_enum, parse_db_json};
 
 pub async fn connect_from_env() -> Result<SqlitePool, RepositoryError> {
     use std::env;

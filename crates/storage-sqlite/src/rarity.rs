@@ -1,6 +1,6 @@
 use sqlx::SqlitePool;
 
-use crate::map_err;
+use crate::{db_uint, map_err};
 use model::error::RepositoryError;
 use model::roulette::rarity::{Rarity, RarityId, RarityRepository};
 
@@ -23,18 +23,17 @@ impl RarityRepository for SqliteRarityRepository {
                 .fetch_all(&self.pool)
                 .await
                 .map_err(map_err)?;
-        Ok(rows
-            .into_iter()
+        rows.into_iter()
             .map(|row| {
-                Rarity::new(
-                    RarityId::new(row.id as u32),
+                Ok(Rarity::new(
+                    RarityId::new(db_uint(row.id, "rarity id")?),
                     row.name,
                     row.display_name,
                     row.image,
                     row.color,
-                )
+                ))
             })
-            .collect())
+            .collect()
     }
 
     async fn save(&self, rarity: Rarity) -> Result<Rarity, RepositoryError> {
@@ -50,7 +49,7 @@ impl RarityRepository for SqliteRarityRepository {
         .await
         .map_err(map_err)?;
         Ok(Rarity::new(
-            RarityId::new(row.id as u32),
+            RarityId::new(db_uint(row.id, "rarity id")?),
             rarity.name,
             rarity.display_name,
             rarity.image,
@@ -72,15 +71,16 @@ impl RarityRepository for SqliteRarityRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(row.map(|row| {
-            Rarity::new(
-                RarityId::new(row.id as u32),
+        row.map(|row| {
+            Ok(Rarity::new(
+                RarityId::new(db_uint(row.id, "rarity id")?),
                 row.name,
                 row.display_name,
                 row.image,
                 row.color,
-            )
-        }))
+            ))
+        })
+        .transpose()
     }
 
     async fn delete(&self, id: RarityId) -> Result<bool, RepositoryError> {

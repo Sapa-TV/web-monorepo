@@ -1,6 +1,6 @@
 use sqlx::SqlitePool;
 
-use crate::map_err;
+use crate::{db_uint, map_err};
 use model::error::RepositoryError;
 use model::platform::{Platform, PlatformId, PlatformRepository};
 
@@ -21,7 +21,13 @@ impl PlatformRepository for SqlitePlatformRepository {
             .fetch_optional(&self.pool)
             .await
             .map_err(map_err)?;
-        Ok(row.map(|row| Platform::new(PlatformId::new(row.id as u32), row.name)))
+        row.map(|row| {
+            Ok(Platform::new(
+                PlatformId::new(db_uint(row.id, "platform id")?),
+                row.name,
+            ))
+        })
+        .transpose()
     }
 
     async fn load_all(&self) -> Result<Vec<Platform>, RepositoryError> {
@@ -29,10 +35,14 @@ impl PlatformRepository for SqlitePlatformRepository {
             .fetch_all(&self.pool)
             .await
             .map_err(map_err)?;
-        Ok(rows
-            .into_iter()
-            .map(|row| Platform::new(PlatformId::new(row.id as u32), row.name))
-            .collect())
+        rows.into_iter()
+            .map(|row| {
+                Ok(Platform::new(
+                    PlatformId::new(db_uint(row.id, "platform id")?),
+                    row.name,
+                ))
+            })
+            .collect()
     }
 }
 

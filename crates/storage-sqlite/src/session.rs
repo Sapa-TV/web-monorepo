@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::SqlitePool;
 
-use crate::map_err;
+use crate::{db_opt_uint, db_uint, map_err};
 use model::error::RepositoryError;
 use model::platform::PlatformId;
 use model::session::repository::SessionRepository;
@@ -57,17 +57,18 @@ impl SessionRepository for SqliteSessionRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(row.map(|row| {
-            Session::new(
+        row.map(|row| {
+            Ok(Session::new(
                 SessionToken::new(row.token),
-                UserId::new(row.user_id as u32),
-                row.platform_id.map(|id| PlatformId::new(id as u32)),
+                UserId::new(db_uint(row.user_id, "user id")?),
+                db_opt_uint(row.platform_id, "platform id")?.map(PlatformId::new),
                 row.platform_user_id,
                 row.platform_username,
                 row.created_at,
                 row.expires_at,
-            )
-        }))
+            ))
+        })
+        .transpose()
     }
 
     async fn delete_session(&self, token: &SessionToken) -> Result<bool, RepositoryError> {
@@ -135,16 +136,17 @@ impl SessionRepository for SqliteSessionRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(row.map(|row| {
-            LoginTicket::new(
+        row.map(|row| {
+            Ok(LoginTicket::new(
                 LoginTicketToken::new(row.ticket),
-                PlatformId::new(row.platform_id as u32),
+                PlatformId::new(db_uint(row.platform_id, "platform id")?),
                 row.platform_user_id,
                 row.platform_username,
                 row.created_at,
                 row.expires_at,
-            )
-        }))
+            ))
+        })
+        .transpose()
     }
 
     async fn take_ticket(
@@ -161,16 +163,17 @@ impl SessionRepository for SqliteSessionRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(row.map(|row| {
-            LoginTicket::new(
+        row.map(|row| {
+            Ok(LoginTicket::new(
                 LoginTicketToken::new(row.ticket),
-                PlatformId::new(row.platform_id as u32),
+                PlatformId::new(db_uint(row.platform_id, "platform id")?),
                 row.platform_user_id,
                 row.platform_username,
                 row.created_at,
                 row.expires_at,
-            )
-        }))
+            ))
+        })
+        .transpose()
     }
 
     async fn purge_expired_tickets(&self, now: DateTime<Utc>) -> Result<usize, RepositoryError> {

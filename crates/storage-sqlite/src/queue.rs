@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use sqlx::sqlite::SqliteRow;
 use sqlx::{FromRow, SqlitePool};
 
-use crate::map_err;
+use crate::{db_opt_uint, db_uint, map_err, parse_db_enum};
 use model::error::RepositoryError;
 use model::platform::PlatformId;
 use model::queue::entry::{QueueEntry, QueueEntryId, QueueStats, QueueStatus};
@@ -25,11 +25,6 @@ fn status_to_db(status: QueueStatus) -> &'static str {
     <&'static str>::from(&status)
 }
 
-fn status_from_db(status: &str) -> Result<QueueStatus, RepositoryError> {
-    QueueStatus::try_from(status)
-        .map_err(|_| RepositoryError::Database(format!("invalid queue status: {status}")))
-}
-
 #[derive(sqlx::FromRow)]
 struct EntryRow {
     id: i64,
@@ -42,24 +37,27 @@ struct EntryRow {
     updated_at: DateTime<Utc>,
 }
 
-impl EntryRow {
-    fn into_entry(self) -> Result<QueueEntry, RepositoryError> {
-        Ok(QueueEntry::new(
-            QueueEntryId::new(self.id as u32),
-            UserId::new(self.user_id as u32),
-            self.user_name,
-            status_from_db(&self.status)?,
-            self.result_slot_id.map(|id| RouletteSlotId::new(id as u32)),
-            self.created_at,
-            self.updated_at,
+impl TryFrom<EntryRow> for QueueEntry {
+    type Error = RepositoryError;
+
+    fn try_from(row: EntryRow) -> Result<Self, Self::Error> {
+        Ok(Self::new(
+            QueueEntryId::new(db_uint(row.id, "queue entry id")?),
+            UserId::new(db_uint(row.user_id, "queue entry user id")?),
+            row.user_name,
+            parse_db_enum(&row.status, "queue status")?,
+            db_opt_uint(row.result_slot_id, "queue result slot id")?.map(RouletteSlotId::new),
+            row.created_at,
+            row.updated_at,
         )
-        .with_platform(self.platform_id.map(|id| PlatformId::new(id as u32))))
+        .with_platform(
+            db_opt_uint(row.platform_id, "queue entry platform id")?.map(PlatformId::new),
+        ))
     }
 }
 
 fn row_to_entry(row: SqliteRow) -> Result<QueueEntry, sqlx::Error> {
-    EntryRow::from_row(&row)?
-        .into_entry()
+    QueueEntry::try_from(EntryRow::from_row(&row)?)
         .map_err(|e| sqlx::Error::Configuration(Box::new(e)))
 }
 
@@ -83,7 +81,7 @@ impl QueueRepository for SqliteQueueRepository {
         .await
         .map_err(map_err)?;
         Ok(QueueEntry::new(
-            QueueEntryId::new(row.id as u32),
+            QueueEntryId::new(db_uint(row.id, "queue entry id")?),
             user_id,
             user_name,
             QueueStatus::Pending,
@@ -109,7 +107,7 @@ impl QueueRepository for SqliteQueueRepository {
         .await
         .map_err(map_err)?;
         match row {
-            Some(row) => Ok(Some(row.into_entry()?)),
+            Some(row) => Ok(Some(QueueEntry::try_from(row)?)),
             None => Ok(None),
         }
     }
@@ -140,7 +138,7 @@ impl QueueRepository for SqliteQueueRepository {
         .await
         .map_err(map_err)?;
         if let Some(row) = picked {
-            return Ok(DequeueOutcome::Picked(row.into_entry()?));
+            return Ok(DequeueOutcome::Picked(QueueEntry::try_from(row)?));
         }
 
         let spinning_exists = sqlx::query!(
@@ -192,7 +190,7 @@ impl QueueRepository for SqliteQueueRepository {
         .await
         .map_err(map_err)?;
         match row {
-            Some(row) => Ok(Some(row.into_entry()?)),
+            Some(row) => Ok(Some(QueueEntry::try_from(row)?)),
             None => Ok(None),
         }
     }
@@ -245,8 +243,8 @@ impl QueueRepository for SqliteQueueRepository {
         .map_err(map_err)?;
         let mut stats = QueueStats::new(0, 0, 0, 0, 0);
         for row in rows {
-            let count = row.count as u32;
-            let status = status_from_db(&row.status)?;
+            let count = db_uint(row.count, "queue count")?;
+            let status = parse_db_enum::<QueueStatus>(&row.status, "queue status")?;
             stats.set(status, count);
         }
         Ok(stats)
@@ -268,7 +266,7 @@ impl QueueRepository for SqliteQueueRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(map_err)?;
-        rows.into_iter().map(|row| row.into_entry()).collect()
+        rows.into_iter().map(QueueEntry::try_from).collect()
     }
 
     async fn purge_completed_cancelled(

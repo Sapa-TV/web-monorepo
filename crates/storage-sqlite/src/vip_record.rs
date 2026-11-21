@@ -1,10 +1,10 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::SqlitePool;
 
-use crate::map_err;
+use crate::{db_opt_uint, db_uint, map_err, parse_db_enum};
 use model::error::RepositoryError;
 use model::orders::repository::VipRecordRepository;
-use model::orders::vip::{NewVipRecord, VipKind, VipRecord, VipRecordId, VipStatus};
+use model::orders::vip::{NewVipRecord, VipRecord, VipRecordId, VipStatus};
 use model::user::UserId;
 
 #[non_exhaustive]
@@ -16,18 +16,6 @@ impl SqliteVipRecordRepository {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }
-}
-
-fn kind_from_db(value: &str) -> Result<VipKind, RepositoryError> {
-    value
-        .parse()
-        .map_err(|_| RepositoryError::Database(format!("invalid vip kind: {value}")))
-}
-
-fn status_from_db(value: &str) -> Result<VipStatus, RepositoryError> {
-    value
-        .parse()
-        .map_err(|_| RepositoryError::Database(format!("invalid vip status: {value}")))
 }
 
 #[derive(sqlx::FromRow)]
@@ -44,19 +32,21 @@ struct VipRecordRow {
     updated_at: DateTime<Utc>,
 }
 
-impl VipRecordRow {
-    fn into_record(self) -> Result<VipRecord, RepositoryError> {
-        Ok(VipRecord::new(
-            VipRecordId::new(self.id as u32),
-            self.customer_name,
-            self.user_id.map(|id| UserId::new(id as u32)),
-            kind_from_db(&self.kind)?,
-            self.roulette_date,
-            self.end_date,
-            status_from_db(&self.status)?,
-            self.note,
-            self.created_at,
-            self.updated_at,
+impl TryFrom<VipRecordRow> for VipRecord {
+    type Error = RepositoryError;
+
+    fn try_from(row: VipRecordRow) -> Result<Self, Self::Error> {
+        Ok(Self::new(
+            VipRecordId::new(db_uint(row.id, "vip record id")?),
+            row.customer_name,
+            db_opt_uint(row.user_id, "vip record user id")?.map(UserId::new),
+            parse_db_enum(&row.kind, "vip kind")?,
+            row.roulette_date,
+            row.end_date,
+            parse_db_enum(&row.status, "vip status")?,
+            row.note,
+            row.created_at,
+            row.updated_at,
         ))
     }
 }
@@ -89,7 +79,7 @@ impl VipRecordRepository for SqliteVipRecordRepository {
         .await
         .map_err(map_err)?;
         Ok(VipRecord::new(
-            VipRecordId::new(row.id as u32),
+            VipRecordId::new(db_uint(row.id, "vip record id")?),
             record.customer_name,
             record.user_id,
             record.kind,
@@ -112,7 +102,7 @@ impl VipRecordRepository for SqliteVipRecordRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(map_err)?;
-        row.map(VipRecordRow::into_record).transpose()
+        row.map(VipRecord::try_from).transpose()
     }
 
     async fn list(&self) -> Result<Vec<VipRecord>, RepositoryError> {
@@ -124,7 +114,7 @@ impl VipRecordRepository for SqliteVipRecordRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(map_err)?;
-        rows.into_iter().map(VipRecordRow::into_record).collect()
+        rows.into_iter().map(VipRecord::try_from).collect()
     }
 
     async fn update(&self, record: VipRecord) -> Result<Option<VipRecord>, RepositoryError> {

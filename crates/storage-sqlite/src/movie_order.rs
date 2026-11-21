@@ -1,12 +1,10 @@
 use chrono::{DateTime, Utc};
 use sqlx::SqlitePool;
 
-use crate::map_err;
+use crate::{db_opt_uint, db_uint, map_err, parse_db_enum};
 use model::error::RepositoryError;
-use model::orders::game::OrderSource;
 use model::orders::movie::{MovieKind, MovieOrder, MovieOrderId, NewMovieOrder};
 use model::orders::repository::OrderRepository;
-use model::orders::status::OrderStatus;
 use model::user::UserId;
 
 #[non_exhaustive]
@@ -18,24 +16,6 @@ impl SqliteMovieOrderRepository {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }
-}
-
-fn kind_from_db(value: &str) -> Result<MovieKind, RepositoryError> {
-    value
-        .parse()
-        .map_err(|_| RepositoryError::Database(format!("invalid movie kind: {value}")))
-}
-
-fn source_from_db(value: &str) -> Result<OrderSource, RepositoryError> {
-    value
-        .parse()
-        .map_err(|_| RepositoryError::Database(format!("invalid order source: {value}")))
-}
-
-fn status_from_db(value: &str) -> Result<OrderStatus, RepositoryError> {
-    value
-        .parse()
-        .map_err(|_| RepositoryError::Database(format!("invalid order status: {value}")))
 }
 
 #[derive(sqlx::FromRow)]
@@ -52,19 +32,21 @@ struct MovieOrderRow {
     updated_at: DateTime<Utc>,
 }
 
-impl MovieOrderRow {
-    fn into_order(self) -> Result<MovieOrder, RepositoryError> {
-        Ok(MovieOrder::new(
-            MovieOrderId::new(self.id as u32),
-            self.title,
-            self.customer_name,
-            self.user_id.map(|id| UserId::new(id as u32)),
-            kind_from_db(&self.kind)?,
-            source_from_db(&self.source)?,
-            status_from_db(&self.status)?,
-            self.comment,
-            self.created_at,
-            self.updated_at,
+impl TryFrom<MovieOrderRow> for MovieOrder {
+    type Error = RepositoryError;
+
+    fn try_from(row: MovieOrderRow) -> Result<Self, Self::Error> {
+        Ok(Self::new(
+            MovieOrderId::new(db_uint(row.id, "order id")?),
+            row.title,
+            row.customer_name,
+            db_opt_uint(row.user_id, "order user id")?.map(UserId::new),
+            parse_db_enum(&row.kind, "movie kind")?,
+            parse_db_enum(&row.source, "order source")?,
+            parse_db_enum(&row.status, "order status")?,
+            row.comment,
+            row.created_at,
+            row.updated_at,
         ))
     }
 }
@@ -99,7 +81,7 @@ impl OrderRepository for SqliteMovieOrderRepository {
         .await
         .map_err(map_err)?;
         Ok(MovieOrder::new(
-            MovieOrderId::new(row.id as u32),
+            MovieOrderId::new(db_uint(row.id, "order id")?),
             order.title,
             order.customer_name,
             order.user_id,
@@ -122,7 +104,7 @@ impl OrderRepository for SqliteMovieOrderRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(map_err)?;
-        row.map(MovieOrderRow::into_order).transpose()
+        row.map(MovieOrder::try_from).transpose()
     }
 
     async fn list(&self) -> Result<Vec<MovieOrder>, RepositoryError> {
@@ -134,7 +116,7 @@ impl OrderRepository for SqliteMovieOrderRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(map_err)?;
-        rows.into_iter().map(MovieOrderRow::into_order).collect()
+        rows.into_iter().map(MovieOrder::try_from).collect()
     }
 
     async fn update(&self, order: MovieOrder) -> Result<Option<MovieOrder>, RepositoryError> {

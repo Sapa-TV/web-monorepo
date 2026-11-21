@@ -1,11 +1,10 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::SqlitePool;
 
-use crate::map_err;
+use crate::{db_opt_uint, db_uint, map_err, parse_db_enum};
 use model::error::RepositoryError;
-use model::orders::game::{GameOrder, GameOrderId, GameOrderKind, NewGameOrder, OrderSource};
+use model::orders::game::{GameOrder, GameOrderId, GameOrderKind, NewGameOrder};
 use model::orders::repository::OrderRepository;
-use model::orders::status::OrderStatus;
 use model::user::UserId;
 
 #[non_exhaustive]
@@ -17,24 +16,6 @@ impl SqliteGameOrderRepository {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }
-}
-
-fn kind_from_db(value: &str) -> Result<GameOrderKind, RepositoryError> {
-    value
-        .parse()
-        .map_err(|_| RepositoryError::Database(format!("invalid game order kind: {value}")))
-}
-
-fn source_from_db(value: &str) -> Result<OrderSource, RepositoryError> {
-    value
-        .parse()
-        .map_err(|_| RepositoryError::Database(format!("invalid order source: {value}")))
-}
-
-fn status_from_db(value: &str) -> Result<OrderStatus, RepositoryError> {
-    value
-        .parse()
-        .map_err(|_| RepositoryError::Database(format!("invalid order status: {value}")))
 }
 
 #[derive(sqlx::FromRow)]
@@ -52,20 +33,22 @@ struct GameOrderRow {
     updated_at: DateTime<Utc>,
 }
 
-impl GameOrderRow {
-    fn into_order(self) -> Result<GameOrder, RepositoryError> {
-        Ok(GameOrder::new(
-            GameOrderId::new(self.id as u32),
-            self.title,
-            self.customer_name,
-            self.user_id.map(|id| UserId::new(id as u32)),
-            kind_from_db(&self.kind)?,
-            source_from_db(&self.source)?,
-            status_from_db(&self.status)?,
-            self.completed_at,
-            self.comment,
-            self.created_at,
-            self.updated_at,
+impl TryFrom<GameOrderRow> for GameOrder {
+    type Error = RepositoryError;
+
+    fn try_from(row: GameOrderRow) -> Result<Self, Self::Error> {
+        Ok(Self::new(
+            GameOrderId::new(db_uint(row.id, "order id")?),
+            row.title,
+            row.customer_name,
+            db_opt_uint(row.user_id, "order user id")?.map(UserId::new),
+            parse_db_enum(&row.kind, "game order kind")?,
+            parse_db_enum(&row.source, "order source")?,
+            parse_db_enum(&row.status, "order status")?,
+            row.completed_at,
+            row.comment,
+            row.created_at,
+            row.updated_at,
         ))
     }
 }
@@ -101,7 +84,7 @@ impl OrderRepository for SqliteGameOrderRepository {
         .await
         .map_err(map_err)?;
         Ok(GameOrder::new(
-            GameOrderId::new(row.id as u32),
+            GameOrderId::new(db_uint(row.id, "order id")?),
             order.title,
             order.customer_name,
             order.user_id,
@@ -125,7 +108,7 @@ impl OrderRepository for SqliteGameOrderRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(map_err)?;
-        row.map(GameOrderRow::into_order).transpose()
+        row.map(GameOrder::try_from).transpose()
     }
 
     async fn list(&self) -> Result<Vec<GameOrder>, RepositoryError> {
@@ -137,7 +120,7 @@ impl OrderRepository for SqliteGameOrderRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(map_err)?;
-        rows.into_iter().map(GameOrderRow::into_order).collect()
+        rows.into_iter().map(GameOrder::try_from).collect()
     }
 
     async fn update(&self, order: GameOrder) -> Result<Option<GameOrder>, RepositoryError> {
