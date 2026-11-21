@@ -1,4 +1,3 @@
-use http::StatusCode;
 use thiserror::Error;
 
 use super::RepositoryError;
@@ -15,15 +14,5 @@ pub enum PushServiceError {
 impl From<RepositoryError> for PushServiceError {
     fn from(e: RepositoryError) -> Self {
         PushServiceError::Repo(e)
-    }
-}
-
-impl PushServiceError {
-    pub fn status_code(&self) -> StatusCode {
-        match self {
-            PushServiceError::InvalidSubscription(_) => StatusCode::BAD_REQUEST,
-            PushServiceError::Repo(RepositoryError::Conflict(_)) => StatusCode::CONFLICT,
-            PushServiceError::Repo(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        }
     }
 }
