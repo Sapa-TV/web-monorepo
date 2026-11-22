@@ -4,7 +4,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::RepositoryError;
+use domain::error::ErrorStatus;
 
 #[derive(Debug, Serialize, ToSchema)]
 #[non_exhaustive]
@@ -41,21 +41,15 @@ impl IntoResponse for ApiError {
     }
 }
 
-impl From<RepositoryError> for ApiError {
-    fn from(e: RepositoryError) -> Self {
-        match e {
-            RepositoryError::Conflict(msg) => Self {
-                status: StatusCode::CONFLICT,
-                body: ErrorResponse::new(msg),
-            },
-            RepositoryError::Database(msg) => Self {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                body: ErrorResponse::new(msg),
-            },
-            other => Self {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                body: ErrorResponse::new(other.to_string()),
-            },
-        }
+impl<E> From<E> for ApiError
+where
+    E: ErrorStatus,
+{
+    fn from(e: E) -> Self {
+        Self::new(e.status_code(), e.to_string())
     }
 }
+
+#[cfg(test)]
+#[path = "api.test.rs"]
+mod tests;

@@ -1,6 +1,8 @@
+use http::StatusCode;
 use thiserror::Error;
 
 use super::ActionServiceError;
+use super::ErrorStatus;
 use super::RepositoryError;
 
 #[derive(Debug, Error)]
@@ -27,6 +29,18 @@ impl From<ActionServiceError> for RuleServiceError {
         match e {
             ActionServiceError::ActionNotFound => RuleServiceError::ActionNotFound,
             ActionServiceError::Repo(re) => RuleServiceError::Repo(re),
+        }
+    }
+}
+
+impl ErrorStatus for RuleServiceError {
+    fn status_code(&self) -> StatusCode {
+        match self {
+            RuleServiceError::Repo(re) => re.status_code(),
+            RuleServiceError::RuleNotFound => StatusCode::NOT_FOUND,
+            RuleServiceError::ActionNotFound | RuleServiceError::MissingPattern(_) => {
+                StatusCode::BAD_REQUEST
+            }
         }
     }
 }

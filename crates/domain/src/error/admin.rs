@@ -1,5 +1,7 @@
+use http::StatusCode;
 use thiserror::Error;
 
+use super::ErrorStatus;
 use super::RepositoryError;
 
 #[derive(Debug, Error)]
@@ -20,5 +22,18 @@ pub enum AdminServiceError {
 impl From<RepositoryError> for AdminServiceError {
     fn from(e: RepositoryError) -> Self {
         AdminServiceError::Repo(e)
+    }
+}
+
+impl ErrorStatus for AdminServiceError {
+    fn status_code(&self) -> StatusCode {
+        match self {
+            AdminServiceError::Repo(re) => re.status_code(),
+            AdminServiceError::AdminNotFound => StatusCode::NOT_FOUND,
+            AdminServiceError::AlreadyAdmin | AdminServiceError::CannotRemoveSelf => {
+                StatusCode::CONFLICT
+            }
+            AdminServiceError::CannotRemoveLastRoot => StatusCode::FORBIDDEN,
+        }
     }
 }

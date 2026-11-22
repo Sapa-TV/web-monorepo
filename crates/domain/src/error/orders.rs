@@ -1,6 +1,7 @@
 use http::StatusCode;
 use thiserror::Error;
 
+use super::ErrorStatus;
 use super::RepositoryError;
 
 #[derive(Debug, Error)]
@@ -20,16 +21,12 @@ impl From<RepositoryError> for OrdersServiceError {
     }
 }
 
-impl OrdersServiceError {
-    pub fn status_code(&self) -> StatusCode {
+impl ErrorStatus for OrdersServiceError {
+    fn status_code(&self) -> StatusCode {
         match self {
             OrdersServiceError::NotFound => StatusCode::NOT_FOUND,
             OrdersServiceError::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
-            OrdersServiceError::Repo(RepositoryError::Conflict(_)) => StatusCode::CONFLICT,
-            OrdersServiceError::Repo(RepositoryError::Database(_)) => {
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
-            OrdersServiceError::Repo(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            OrdersServiceError::Repo(re) => re.status_code(),
         }
     }
 }

@@ -1,6 +1,7 @@
 use http::StatusCode;
 use thiserror::Error;
 
+use super::ErrorStatus;
 use super::RepositoryError;
 
 #[derive(Debug, Error)]
@@ -33,8 +34,8 @@ impl From<RepositoryError> for QueueServiceError {
     }
 }
 
-impl QueueServiceError {
-    pub fn status_code(&self) -> StatusCode {
+impl ErrorStatus for QueueServiceError {
+    fn status_code(&self) -> StatusCode {
         match self {
             QueueServiceError::NotFound | QueueServiceError::QueueEmpty => StatusCode::NOT_FOUND,
             QueueServiceError::AlreadyActive
@@ -43,11 +44,7 @@ impl QueueServiceError {
             QueueServiceError::NoSlots
             | QueueServiceError::UserNotFound
             | QueueServiceError::RarityNotFound => StatusCode::UNPROCESSABLE_ENTITY,
-            QueueServiceError::Repo(RepositoryError::Conflict(_)) => StatusCode::CONFLICT,
-            QueueServiceError::Repo(RepositoryError::Database(_)) => {
-                StatusCode::INTERNAL_SERVER_ERROR
-            }
-            QueueServiceError::Repo(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            QueueServiceError::Repo(re) => re.status_code(),
         }
     }
 }

@@ -1,6 +1,7 @@
 use http::StatusCode;
 use thiserror::Error;
 
+use super::ErrorStatus;
 use super::OrdersServiceError;
 use super::RepositoryError;
 
@@ -37,25 +38,20 @@ impl From<OrdersServiceError> for SheetsError {
     }
 }
 
-impl SheetsError {
-    pub fn status_code(&self) -> StatusCode {
+impl ErrorStatus for SheetsError {
+    fn status_code(&self) -> StatusCode {
         match self {
             SheetsError::NotConfigured
             | SheetsError::MissingSpreadsheetId
             | SheetsError::InvalidSpreadsheetUrl => StatusCode::BAD_REQUEST,
             SheetsError::Auth(_) | SheetsError::Api(_) => StatusCode::BAD_GATEWAY,
             SheetsError::Config(_) => StatusCode::INTERNAL_SERVER_ERROR,
-            SheetsError::Repo(RepositoryError::Conflict(_)) => StatusCode::CONFLICT,
-            SheetsError::Repo(RepositoryError::Database(_)) => StatusCode::INTERNAL_SERVER_ERROR,
-            SheetsError::Repo(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            SheetsError::Repo(re) => re.status_code(),
             SheetsError::Service(OrdersServiceError::NotFound) => StatusCode::NOT_FOUND,
             SheetsError::Service(OrdersServiceError::Invalid(_)) => {
                 StatusCode::UNPROCESSABLE_ENTITY
             }
-            SheetsError::Service(OrdersServiceError::Repo(RepositoryError::Conflict(_))) => {
-                StatusCode::CONFLICT
-            }
-            SheetsError::Service(OrdersServiceError::Repo(_)) => StatusCode::INTERNAL_SERVER_ERROR,
+            SheetsError::Service(OrdersServiceError::Repo(re)) => re.status_code(),
         }
     }
 }
