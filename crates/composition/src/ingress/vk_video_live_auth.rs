@@ -91,9 +91,10 @@ impl VkTransport {
             Ok(text)
         } else {
             tracing::warn!(%method, %url, %status, body = %redacted, "vk api error");
-            Err(VkError::Http(format!(
-                "{method} {url}: status {status}: {redacted}"
-            )))
+            Err(VkError::Status(
+                status.as_u16(),
+                format!("{method} {url}: {redacted}"),
+            ))
         }
     }
 }
@@ -224,7 +225,7 @@ where
             .credentials
             .load_credential(PlatformId::VK_VIDEO_LIVE)
             .await
-            .map_err(|e| PlatformError::Auth(e.to_string()))?;
+            .map_err(|e| PlatformError::AuthTransient(e.to_string()))?;
         match stored.filter(|s| !s.is_empty()) {
             Some(raw) => serde_json::from_str(&raw)
                 .map(Some)
@@ -248,7 +249,7 @@ where
         self.credentials
             .save_rotated(PlatformId::VK_VIDEO_LIVE, &raw)
             .await
-            .map_err(|e| PlatformError::Auth(e.to_string()))
+            .map_err(|e| PlatformError::AuthTransient(e.to_string()))
     }
 
     pub async fn clear(&self) -> Result<(), PlatformError> {
@@ -339,7 +340,7 @@ where
                     &self.config.credentials_redirect_uri,
                 )
                 .await
-                .map_err(map_vk)?;
+                .map_err(map_auth_refresh)?;
             creds.access_token = token.access_token.clone();
             if !token.refresh_token.is_empty() {
                 creds.refresh_token = token.refresh_token.clone();
@@ -399,6 +400,17 @@ fn map_vk(e: VkError) -> PlatformError {
     match e {
         VkError::Http(m) => PlatformError::Auth(format!("vk oauth: {m}")),
         other => PlatformError::Auth(format!("vk: {other}")),
+    }
+}
+
+fn map_auth_refresh(e: VkError) -> PlatformError {
+    match e {
+        VkError::Http(m) => PlatformError::AuthTransient(format!("vk oauth transport: {m}")),
+        VkError::Status(code, m) if code == 429 || code >= 500 => {
+            PlatformError::AuthTransient(format!("vk oauth status {code}: {m}"))
+        }
+        VkError::Status(code, m) => PlatformError::Auth(format!("vk oauth status {code}: {m}")),
+        other => PlatformError::Auth(format!("vk oauth: {other}")),
     }
 }
 

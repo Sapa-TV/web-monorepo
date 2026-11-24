@@ -29,7 +29,7 @@ where
             outcome = consume(shutdown.clone()) => {
                 match outcome {
                     Ok(()) | Err(PlatformError::Cancelled) => return Ok(()),
-                    Err(e) => {
+                    Err(e) if e.is_retryable() => {
                         tracing::warn!("{label} stopped: {e}; reconnecting in {delay:?}");
                         select! {
                             biased;
@@ -38,6 +38,7 @@ where
                         }
                         delay = (delay * 2).min(max_delay);
                     }
+                    Err(e) => return Err(e),
                 }
             }
         }
@@ -89,6 +90,50 @@ mod tests {
                         shutdown.cancel();
                     }
                     Err(PlatformError::Disconnected)
+                }
+            },
+        )
+        .await;
+        assert!(result.is_ok());
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+    }
+
+    #[tokio::test]
+    async fn terminal_auth_ends_loop_without_retry() {
+        let shutdown = CancellationToken::new();
+        let calls = AtomicUsize::new(0);
+        let result = run_with_reconnect(
+            "test",
+            Duration::ZERO,
+            Duration::ZERO,
+            &shutdown,
+            |_token| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                async { Err(PlatformError::Auth("expired".into())) }
+            },
+        )
+        .await;
+        assert!(matches!(result, Err(PlatformError::Auth(_))));
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn transient_auth_retries_until_success() {
+        let shutdown = CancellationToken::new();
+        let calls = AtomicUsize::new(0);
+        let result = run_with_reconnect(
+            "test",
+            Duration::ZERO,
+            Duration::ZERO,
+            &shutdown,
+            |_token| {
+                let n = calls.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if n == 0 {
+                        Err(PlatformError::AuthTransient("timeout".into()))
+                    } else {
+                        Ok(())
+                    }
                 }
             },
         )

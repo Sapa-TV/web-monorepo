@@ -10,6 +10,8 @@ pub enum PlatformError {
     Parse(String),
     #[error("authentication failed: {0}")]
     Auth(String),
+    #[error("authentication temporarily unavailable: {0}")]
+    AuthTransient(String),
     #[error("eventsub subscription failed: {0}")]
     Subscription(String),
     #[error("connection dropped")]
@@ -30,7 +32,8 @@ impl PlatformError {
     pub fn status_code(&self) -> StatusCode {
         match self {
             PlatformError::Auth(_) => StatusCode::UNAUTHORIZED,
-            PlatformError::WebSocket(_)
+            PlatformError::AuthTransient(_)
+            | PlatformError::WebSocket(_)
             | PlatformError::Parse(_)
             | PlatformError::Subscription(_)
             | PlatformError::Disconnected
@@ -40,5 +43,35 @@ impl PlatformError {
             | PlatformError::VkApi(_)
             | PlatformError::Cancelled => StatusCode::BAD_GATEWAY,
         }
+    }
+
+    pub fn is_retryable(&self) -> bool {
+        match self {
+            PlatformError::Auth(_) | PlatformError::Cancelled => false,
+            PlatformError::AuthTransient(_)
+            | PlatformError::WebSocket(_)
+            | PlatformError::Parse(_)
+            | PlatformError::Subscription(_)
+            | PlatformError::Disconnected
+            | PlatformError::SinkClosed
+            | PlatformError::Publish(_)
+            | PlatformError::TwitchApi(_)
+            | PlatformError::VkApi(_) => true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PlatformError;
+
+    #[test]
+    fn terminal_auth_is_not_retryable() {
+        assert!(!PlatformError::Auth("expired".into()).is_retryable());
+    }
+
+    #[test]
+    fn transient_auth_is_retryable() {
+        assert!(PlatformError::AuthTransient("timeout".into()).is_retryable());
     }
 }

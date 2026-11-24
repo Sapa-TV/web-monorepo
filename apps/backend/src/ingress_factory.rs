@@ -13,6 +13,7 @@ use composition::ingress::vk_video_live_auth::VkVideoLiveAuthService;
 use composition::platform::{PlatformCredentialService, PlatformId};
 use composition::state::AppConfigStore;
 use composition::stream::StreamStatus;
+use domain::error::ingress::PlatformError;
 use storage_sqlite::platform_credential::SqlitePlatformCredentialRepository;
 
 pub fn log_platform_config(config: &AppConfigStore) {
@@ -95,8 +96,18 @@ pub fn ingress_factory(
                     Some(config) => {
                         let config = Arc::clone(config);
                         Some(tokio::spawn(async move {
+                            let credential_service = Arc::clone(&credentials);
                             let service = TwitchPlatformService::new(config, credentials);
                             if let Err(e) = service.run(sink, token).await {
+                                if matches!(e, PlatformError::Auth(_))
+                                    && let Err(clear) =
+                                        credential_service.clear_credential(platform).await
+                                {
+                                    tracing::warn!(
+                                        "{} ingress credential clear failed: {clear}",
+                                        service.platform().as_name()
+                                    );
+                                }
                                 tracing::error!(
                                     "{} ingress stopped: {e}",
                                     service.platform().as_name()
@@ -111,9 +122,19 @@ pub fn ingress_factory(
                         let config = Arc::clone(config);
                         let stream_status = Arc::clone(&stream_status);
                         Some(tokio::spawn(async move {
+                            let credential_service = Arc::clone(&credentials);
                             let auth = Arc::new(VkVideoLiveAuthService::new(config, credentials));
                             let service = VkVideoLivePlatformService::new(auth, stream_status);
                             if let Err(e) = service.run(sink, token).await {
+                                if matches!(e, PlatformError::Auth(_))
+                                    && let Err(clear) =
+                                        credential_service.clear_credential(platform).await
+                                {
+                                    tracing::warn!(
+                                        "{} ingress credential clear failed: {clear}",
+                                        service.platform().as_name()
+                                    );
+                                }
                                 tracing::error!(
                                     "{} ingress stopped: {e}",
                                     service.platform().as_name()

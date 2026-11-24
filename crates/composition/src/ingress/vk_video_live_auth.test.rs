@@ -242,3 +242,19 @@ fn redact_tokens_leaves_other_bodies_untouched() {
     let body = r#"{"error":"invalid_grant","error_description":"Invalid grant_type parameters"}"#;
     assert_eq!(redact_tokens(body), body);
 }
+
+#[test]
+fn oauth_server_error_is_retryable() {
+    assert!(matches!(
+        map_auth_refresh(VkError::Status(503, "down".into())),
+        PlatformError::AuthTransient(_)
+    ));
+}
+
+#[test]
+fn oauth_invalid_grant_is_terminal() {
+    assert!(matches!(
+        map_auth_refresh(VkError::Status(400, "invalid_grant".into())),
+        PlatformError::Auth(_)
+    ));
+}

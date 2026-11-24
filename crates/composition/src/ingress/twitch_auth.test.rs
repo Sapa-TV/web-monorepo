@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use twitch_oauth2::AccessToken;
+
 use crate::platform::PlatformCredentialService;
 use model::platform::PlatformId;
 use storage_inmemory::inmemory_platform_credential::InMemoryPlatformCredentialRepository;
@@ -70,4 +72,27 @@ async fn save_rotated_does_not_bump_lifecycle() {
         .await
         .unwrap();
     assert_eq!(*rx.borrow(), 0);
+}
+
+#[test]
+fn invalid_token_is_terminal_auth_error() {
+    let error = RetrieveTokenError::ValidationError {
+        error: ValidationError::NotAuthorized,
+        access_token: AccessToken::new("at".to_string()),
+        refresh_token: Some(RefreshToken::new("rt".to_string())),
+    };
+    assert!(matches!(map_twitch_auth(error), PlatformError::Auth(_)));
+}
+
+#[test]
+fn network_failure_is_transient_auth_error() {
+    let request_error = reqwest::Client::new().get("://bad").build().unwrap_err();
+    let error = RetrieveTokenError::RefreshTokenError {
+        error: RefreshTokenError::RequestError(request_error),
+        refresh_token: RefreshToken::new("rt".to_string()),
+    };
+    assert!(matches!(
+        map_twitch_auth(error),
+        PlatformError::AuthTransient(_)
+    ));
 }

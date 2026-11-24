@@ -5,6 +5,7 @@ use twitch_api::helix::HelixClient;
 use twitch_api::helix::points::CustomReward;
 use twitch_api::helix::users::User;
 use twitch_api::types::{self, Collection, RewardId};
+use twitch_oauth2::tokens::errors::{RefreshTokenError, RetrieveTokenError, ValidationError};
 use twitch_oauth2::{ClientId, ClientSecret, RefreshToken, Scope, UserToken};
 
 use crate::config::TwitchConfig;
@@ -56,7 +57,7 @@ where
             Some(ClientSecret::new(self.config.client_secret.clone())),
         )
         .await
-        .map_err(|e| PlatformError::Auth(e.to_string()))?;
+        .map_err(map_twitch_auth)?;
         self.persist_rotated(&token).await;
         Ok(token)
     }
@@ -104,6 +105,24 @@ where
         {
             tracing::warn!("{e}");
         }
+    }
+}
+
+fn map_twitch_auth(e: RetrieveTokenError<reqwest::Error>) -> PlatformError {
+    let retryable = match &e {
+        RetrieveTokenError::ValidationError { error, .. } => {
+            matches!(error, ValidationError::Request(_))
+        }
+        RetrieveTokenError::RefreshTokenError { error, .. } => {
+            matches!(error, RefreshTokenError::RequestError(_))
+        }
+        _ => false,
+    };
+    let message = e.to_string();
+    if retryable {
+        PlatformError::AuthTransient(message)
+    } else {
+        PlatformError::Auth(message)
     }
 }
 
