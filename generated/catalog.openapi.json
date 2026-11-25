@@ -1,0 +1,95 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "catalog-contract",
+    "description": "",
+    "license": {
+      "name": ""
+    },
+    "version": "0.1.0"
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "EmoteCatalogResponse": {
+        "type": "object",
+        "required": [
+          "version",
+          "emotes"
+        ],
+        "properties": {
+          "emotes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmoteEntry"
+            }
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "EmoteEntry": {
+        "type": "object",
+        "required": [
+          "code",
+          "src",
+          "format",
+          "animated",
+          "source"
+        ],
+        "properties": {
+          "alt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "animated": {
+            "type": "boolean"
+          },
+          "attribution": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "format": {
+            "$ref": "#/components/schemas/EmoteFormat"
+          },
+          "license": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "src": {
+            "type": "string"
+          }
+        }
+      },
+      "EmoteFormat": {
+        "type": "string",
+        "enum": [
+          "svg",
+          "webp",
+          "gif",
+          "apng",
+          "png"
+        ]
+      }
+    }
+  }
+}

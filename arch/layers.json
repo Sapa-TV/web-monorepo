@@ -5,6 +5,10 @@
 			"depends_on": [],
 			"dev_depends_on": []
 		},
+		"catalog-model": {
+			"depends_on": [],
+			"dev_depends_on": []
+		},
 		"domain": {
 			"depends_on": ["model"],
 			"dev_depends_on": ["model", "storage-inmemory"]
@@ -42,6 +46,10 @@
 		},
 		"gen-openapi": {
 			"depends_on": ["api"],
+			"dev_depends_on": []
+		},
+		"gen-catalog-contract": {
+			"depends_on": ["catalog-model"],
 			"dev_depends_on": []
 		},
 		"vk-video-live": {

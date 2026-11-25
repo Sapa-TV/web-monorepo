@@ -4,6 +4,7 @@
 #   just dev      — backend + frontend dev servers in separate windows
 #   just dev-admin — seed local dev admin session (cookie sapa_session=devtoken123)
 #   just gen      — generate OpenAPI spec to generated/openapi.json
+#   just gen-catalog — generate catalog contract spec to generated/catalog.openapi.json
 #   just sqlx-prepare — regenerate sqlx offline metadata (.sqlx) after query/migration changes
 #   just google-key — print GOOGLE_SERVICE_ACCOUNT_KEY_BASE64=... from secrets/google-sa.json
 #   just lint     — run custom ast-grep lints (own code only)
@@ -39,6 +40,10 @@ dev-admin:
 # Generate OpenAPI spec file
 gen path='generated/openapi.json':
     cargo run -p gen-openapi -- {{path}}
+
+# Generate catalog contract spec file
+gen-catalog path='generated/catalog.openapi.json':
+    cargo run -p gen-catalog-contract -- {{path}}
 
 # Regenerate sqlx offline metadata (.sqlx): run after query or migration changes, then commit .sqlx
 sqlx-prepare:
