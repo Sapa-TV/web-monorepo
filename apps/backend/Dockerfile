@@ -5,11 +5,11 @@
 FROM lukemathwalker/cargo-chef:latest-rust-1 AS chef
 WORKDIR /app
 
-# rust-toolchain.toml pins nightly-2026-08-08; install it once (cached layer)
+# rust-toolchain.toml tracks the latest nightly; install it once (cached layer)
 RUN rustup toolchain install --profile minimal \
     --component rustc-dev --component rust-src \
-    nightly-2026-08-08 \
-    && rustup override set nightly-2026-08-08
+    nightly \
+    && rustup override set nightly
 
 FROM chef AS planner
 COPY . .
