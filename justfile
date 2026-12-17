@@ -41,9 +41,10 @@ dev-admin:
 gen path='generated/openapi.json':
     cargo run -p gen-openapi -- {{path}}
 
-# Generate catalog contract spec file
+# Generate catalog contract spec and TS types
 gen-catalog path='generated/catalog.openapi.json':
     cargo run -p gen-catalog-contract -- {{path}}
+    pnpm --filter @sapa-tv-ru/catalog-contract codegen:catalog
 
 # Regenerate sqlx offline metadata (.sqlx): run after query or migration changes, then commit .sqlx
 sqlx-prepare:

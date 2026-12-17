@@ -9,8 +9,12 @@
 			"inputs": ["apps/server/src/**/*"],
 			"outputs": ["packages/ws-client/src/generated/**/*"]
 		},
+		"codegen:catalog": {
+			"inputs": ["../../generated/catalog.openapi.json", "scripts/**/*"],
+			"outputs": ["generated/**/*"]
+		},
 		"codegen": {
-			"dependsOn": ["codegen:rest", "codegen:ws"]
+			"dependsOn": ["codegen:rest", "codegen:ws", "codegen:catalog"]
 		},
 		"build": {
 			"dependsOn": ["^build", "codegen"],

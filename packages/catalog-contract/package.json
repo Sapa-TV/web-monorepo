@@ -1,0 +1,23 @@
+{
+	"name": "@sapa-tv-ru/catalog-contract",
+	"version": "0.1.0",
+	"description": "TypeScript types for the emote catalog archive manifest.",
+	"keywords": [],
+	"author": "Th0rN13",
+	"license": "MIT",
+	"type": "module",
+	"scripts": {
+		"codegen:catalog": "node ./scripts/generate.mjs",
+		"check": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"swagger-typescript-api": "^13.12.6",
+		"typescript": "^6.0.3"
+	},
+	"types": "./src/index.ts",
+	"exports": {
+		".": {
+			"types": "./src/index.ts"
+		}
+	}
+}

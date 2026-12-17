@@ -310,6 +310,15 @@ importers:
         specifier: ^13.12.6
         version: 13.12.6
 
+  packages/catalog-contract:
+    devDependencies:
+      swagger-typescript-api:
+        specifier: ^13.12.6
+        version: 13.12.6
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+
   packages/custom-eslint-rules:
     dependencies:
       eslint-plugin-svelte:
