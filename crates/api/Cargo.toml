@@ -8,6 +8,7 @@ better_tokio_select = { workspace = true }
 axum = { workspace = true, features = ["macros", "ws"] }
 axum-extra = { workspace = true, features = ["cookie"] }
 chrono = { workspace = true }
+catalog-model = { workspace = true }
 composition = { workspace = true }
 domain = { workspace = true }
 model = { workspace = true }

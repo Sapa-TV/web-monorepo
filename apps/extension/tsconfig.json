@@ -1,0 +1,21 @@
+{
+	"compilerOptions": {
+		"module": "esnext",
+		"moduleResolution": "bundler",
+		"target": "esnext",
+		"lib": ["esnext", "dom", "dom.iterable"],
+		"strict": true,
+		"noEmit": true,
+		"isolatedModules": true,
+		"verbatimModuleSyntax": true,
+		"skipLibCheck": true,
+		"allowImportingTsExtensions": true,
+		"types": ["chrome"]
+	},
+	"include": [
+		"src/**/*.ts",
+		"manifest.config.ts",
+		"vite.config.ts",
+		"vitest.config.ts"
+	]
+}

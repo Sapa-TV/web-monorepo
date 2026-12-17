@@ -4,7 +4,7 @@
 #   just dev      — backend + frontend dev servers in separate windows
 #   just dev-admin — seed local dev admin session (cookie sapa_session=devtoken123)
 #   just gen      — generate OpenAPI spec to generated/openapi.json
-#   just gen-catalog — generate catalog contract spec to generated/catalog.openapi.json
+#   just gen-catalog — generate catalog contract spec, transport contract and TS types
 #   just sqlx-prepare — regenerate sqlx offline metadata (.sqlx) after query/migration changes
 #   just google-key — print GOOGLE_SERVICE_ACCOUNT_KEY_BASE64=... from secrets/google-sa.json
 #   just lint     — run custom ast-grep lints (own code only)

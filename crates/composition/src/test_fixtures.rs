@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use sqlx::SqlitePool;
 
+use crate::catalog::{CatalogArchive, CatalogState};
 use crate::config::static_config::StaticConfig;
 use crate::platform::PlatformId;
 use crate::state::{AppConfigStore, AppState, AppStateBuilder};
@@ -42,6 +43,19 @@ pub async fn test_state_with(
     queue_repo: Option<Arc<SqliteQueueRepository>>,
 ) -> AppState {
     build_state(pool, false, queue_repo, StaticConfig::test_config()).await
+}
+
+/// Same as [`test_state`] but with an explicit catalog archive.
+pub async fn test_state_with_catalog(archive: CatalogArchive) -> AppState {
+    let (pool, _path) = test_pool().await;
+    build_state_with_catalog(
+        pool,
+        false,
+        None,
+        StaticConfig::test_config(),
+        Some(CatalogState::Ready(Arc::new(archive))),
+    )
+    .await
 }
 
 #[non_exhaustive]
@@ -103,6 +117,16 @@ async fn build_state(
     queue_repo: Option<Arc<SqliteQueueRepository>>,
     static_cfg: StaticConfig,
 ) -> AppState {
+    build_state_with_catalog(pool, seeded, queue_repo, static_cfg, None).await
+}
+
+async fn build_state_with_catalog(
+    pool: SqlitePool,
+    seeded: bool,
+    queue_repo: Option<Arc<SqliteQueueRepository>>,
+    static_cfg: StaticConfig,
+    catalog: Option<CatalogState>,
+) -> AppState {
     let config_store = Arc::new(AppConfigStore::new(
         Arc::new(static_cfg),
         RuntimeConfig::test_runtime("test-key"),
@@ -121,6 +145,9 @@ async fn build_state(
     }
     if let Some(queue_repo) = queue_repo {
         builder = builder.with_queue_repo(queue_repo);
+    }
+    if let Some(catalog) = catalog {
+        builder = builder.with_catalog(catalog);
     }
     builder.build().await.expect("failed to build test state")
 }

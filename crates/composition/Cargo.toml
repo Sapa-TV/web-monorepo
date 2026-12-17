@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 base64 = { workspace = true }
 better_tokio_select = { workspace = true }
+catalog-model = { workspace = true }
 chrono = { workspace = true }
 config = { workspace = true }
 domain = { workspace = true }
@@ -44,6 +45,7 @@ utoipa = { workspace = true }
 uuid = { workspace = true, features = ["v7"] }
 vk-video-live = { workspace = true }
 web-push-native = { workspace = true }
+zip = { workspace = true }
 
 [features]
 test-support = ["dep:storage-inmemory", "model/test-support", "storage-sqlite/test-support"]

@@ -11,6 +11,7 @@ use api::api::router;
 use api::openapi;
 use api::widget_api::router as widget_router;
 use axum::http::{HeaderValue, Method, header};
+use composition::catalog::CatalogState;
 use composition::config::store::ConfigStore;
 use composition::ingress::supervisor::IngressSupervisor;
 use composition::state::AppStateBuilder;
@@ -38,12 +39,15 @@ async fn main() {
         ConfigStore::load_or_seed(Arc::new(SqliteConfigRepository::new(pool.clone())))
             .await
             .expect("failed to load config");
+    let catalog = CatalogState::load(config_store.catalog_dir())
+        .unwrap_or_else(|error| panic!("failed to load catalog: {error}"));
     let state = AppStateBuilder::new(
         StandardRandomProvider::new(),
         Arc::clone(&config_store),
         Arc::clone(&credentials_repo),
         pool,
     )
+    .with_catalog(catalog)
     .build()
     .await
     .expect("failed to build app state");

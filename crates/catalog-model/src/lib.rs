@@ -1,6 +1,7 @@
 #![deny(clippy::exhaustive_structs)]
 
 pub mod catalog;
+pub mod transport;
 
 use crate::catalog::{ArchivePath, EmoteCatalogManifest, EmoteEntry, EmoteFormat};
 use utoipa::OpenApi;

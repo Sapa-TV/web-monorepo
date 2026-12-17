@@ -10,7 +10,11 @@
 			"outputs": ["packages/ws-client/src/generated/**/*"]
 		},
 		"codegen:catalog": {
-			"inputs": ["../../generated/catalog.openapi.json", "scripts/**/*"],
+			"inputs": [
+				"../../generated/catalog.openapi.json",
+				"../../generated/catalog.transport.json",
+				"scripts/**/*"
+			],
 			"outputs": ["generated/**/*"]
 		},
 		"codegen": {

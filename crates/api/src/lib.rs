@@ -6,6 +6,8 @@ pub mod dto;
 pub mod error;
 pub mod widget_api;
 
+pub(crate) mod catalog_http;
+
 #[cfg(test)]
 pub mod test_fixtures;
 #[cfg(test)]

@@ -6,6 +6,7 @@
 
 pub mod actions;
 pub mod admin;
+pub mod catalog;
 pub mod config;
 pub mod ingress;
 pub mod platform;

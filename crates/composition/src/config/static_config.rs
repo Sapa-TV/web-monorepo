@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use ::config::{Environment, File};
@@ -18,6 +19,7 @@ pub struct StaticConfig {
     pub port: u16,
     #[serde(deserialize_with = "deserialize_comma_string_list")]
     pub cors_origins: Option<Vec<String>>,
+    pub catalog_dir: Option<PathBuf>,
     pub cookie_secure: bool,
     pub guest_session_ttl_secs: u64,
     pub twitch: Option<Arc<TwitchConfig>>,
@@ -41,6 +43,7 @@ impl Default for StaticConfig {
         Self {
             port: server::PORT,
             cors_origins: None,
+            catalog_dir: None,
             cookie_secure: true,
             guest_session_ttl_secs: session::GUEST_TTL_SECS,
             twitch: None,
@@ -72,6 +75,7 @@ impl StaticConfig {
         Self {
             port,
             cors_origins,
+            catalog_dir: None,
             cookie_secure,
             guest_session_ttl_secs: session::GUEST_TTL_SECS,
             twitch,
@@ -115,6 +119,7 @@ impl StaticConfig {
         let static_cfg = Self {
             port: raw.port,
             cors_origins: raw.cors_origins,
+            catalog_dir: raw.catalog_dir,
             cookie_secure: raw.cookie_secure,
             guest_session_ttl_secs: raw.guest_session_ttl_secs,
             twitch: raw.twitch,
@@ -156,6 +161,7 @@ struct RawConfig {
     port: u16,
     #[serde(deserialize_with = "deserialize_comma_string_list")]
     cors_origins: Option<Vec<String>>,
+    catalog_dir: Option<PathBuf>,
     twitch: Option<Arc<TwitchConfig>>,
     vk_video_live: Option<Arc<VkVideoLiveConfig>>,
     session_ttl_secs: u64,
@@ -188,6 +194,7 @@ impl Default for RawConfig {
             guest_session_ttl_secs: static_cfg.guest_session_ttl_secs,
             port: static_cfg.port,
             cors_origins: static_cfg.cors_origins,
+            catalog_dir: static_cfg.catalog_dir,
             twitch: static_cfg.twitch,
             vk_video_live: static_cfg.vk_video_live,
             cookie_secure: static_cfg.cookie_secure,

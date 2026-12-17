@@ -63,6 +63,7 @@ percent-encoding = "2.3.1"
 backend = { version = "0.1.0", path = 'apps/backend' }
 model = { version = "0.1.0", path = 'crates/model' }
 catalog-model = { version = "0.1.0", path = 'crates/catalog-model' }
+zip = "3.0.0"
 storage-inmemory = { version = "0.1.0", path = 'crates/storage-inmemory' }
 storage-sqlite = { version = "0.1.0", path = 'crates/storage-sqlite' }
 uuid = "1.24.1"

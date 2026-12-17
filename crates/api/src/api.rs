@@ -7,6 +7,7 @@
 
 pub mod admin;
 pub mod auth;
+pub mod catalog;
 pub mod orders;
 pub mod push;
 pub mod session;
@@ -86,8 +87,9 @@ pub fn router(state: AppState) -> Router {
         .merge(root_protected)
         .route_layer(session_layer);
 
-    assemble(public_router().merge(session_protected))
+    let documented: Router = assemble(public_router().merge(session_protected))
         .layer(csrf_layer)
-        .with_state(state)
-        .into()
+        .with_state(state.clone())
+        .into();
+    documented.merge(catalog::router(state))
 }

@@ -1,0 +1,23 @@
+{
+	"name": "extension",
+	"version": "0.0.0",
+	"private": true,
+	"description": "Sapa TV browser extension.",
+	"type": "module",
+	"scripts": {
+		"build": "vite build",
+		"check": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@sapa-tv-ru/catalog-contract": "workspace:*",
+		"fflate": "^0.8.2"
+	},
+	"devDependencies": {
+		"@crxjs/vite-plugin": "^3.0.0",
+		"@types/chrome": "^0.3.7",
+		"typescript": "^6.0.3",
+		"vite": "^8.0.16",
+		"vitest": "^4.1.8"
+	}
+}

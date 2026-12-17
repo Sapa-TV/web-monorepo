@@ -5,6 +5,7 @@ use sqlx::SqlitePool;
 
 use crate::admin::auth::AdminAuthService;
 use crate::admin::vk_auth::VkVideoLiveAdminAuthService;
+use crate::catalog::CatalogState;
 use crate::config::store::ConfigStore;
 use crate::ingress::twitch_auth::TwitchAuthService;
 use crate::ingress::vk_video_live_auth::VkVideoLiveAuthService;
@@ -105,6 +106,7 @@ pub struct AppState {
     pub movie_order_service: Arc<MovieOrderService<Arc<SqliteMovieOrderRepository>>>,
     pub vip_service: Arc<VipService<Arc<SqliteVipRecordRepository>>>,
     pub sheets: Arc<AppSheetsService>,
+    pub catalog: CatalogState,
 }
 
 #[non_exhaustive]
@@ -116,6 +118,7 @@ pub struct AppStateBuilder {
     #[cfg_attr(not(any(test, feature = "test-support")), allow(dead_code))]
     seeded: bool,
     queue_repo: Option<Arc<SqliteQueueRepository>>,
+    catalog: CatalogState,
 }
 
 impl AppStateBuilder {
@@ -132,7 +135,13 @@ impl AppStateBuilder {
             credentials_repo,
             seeded: true,
             queue_repo: None,
+            catalog: CatalogState::Unconfigured,
         }
+    }
+
+    pub fn with_catalog(mut self, catalog: CatalogState) -> Self {
+        self.catalog = catalog;
+        self
     }
 
     /// Seeds come from migrations; tests that need an empty slate drop them.
@@ -294,6 +303,7 @@ impl AppStateBuilder {
             movie_order_service,
             vip_service,
             sheets,
+            catalog: self.catalog,
         })
     }
 }

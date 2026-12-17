@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::config::static_config::StaticConfig;
@@ -85,6 +86,10 @@ impl<R: ConfigRepository> ConfigStore<R> {
 
     pub fn cors_origins(&self) -> Option<&[String]> {
         self.static_cfg.cors_origins.as_deref()
+    }
+
+    pub fn catalog_dir(&self) -> Option<&Path> {
+        self.static_cfg.catalog_dir.as_deref()
     }
 
     pub fn twitch(&self) -> Option<&TwitchConfig> {
