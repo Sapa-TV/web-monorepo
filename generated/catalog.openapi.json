@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "catalog-contract",
-    "description": "",
+    "description": "Manifest of the emote catalog archive. The manifest is stored at the archive root and all paths resolve from the archive root. The archive container format and HTTP transport are endpoint details.",
     "license": {
       "name": ""
     },
@@ -11,8 +11,14 @@
   "paths": {},
   "components": {
     "schemas": {
-      "EmoteCatalogResponse": {
+      "ArchivePath": {
+        "type": "string",
+        "description": "Path of a file inside the catalog archive, relative to the archive root.",
+        "pattern": "^(?!/)(?!.*\\\\)(?!.*:)(?!.*[?#])(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*/$)[\\s\\S]+$"
+      },
+      "EmoteCatalogManifest": {
         "type": "object",
+        "description": "Manifest stored at the root of the catalog archive.",
         "required": [
           "version",
           "emotes"
@@ -22,7 +28,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EmoteEntry"
-            }
+            },
+            "description": "Emote entries with paths relative to the archive root."
           },
           "version": {
             "type": "string"
@@ -33,7 +40,7 @@
         "type": "object",
         "required": [
           "code",
-          "src",
+          "path",
           "format",
           "animated",
           "source"
@@ -58,7 +65,8 @@
             "type": "string"
           },
           "format": {
-            "$ref": "#/components/schemas/EmoteFormat"
+            "$ref": "#/components/schemas/EmoteFormat",
+            "description": "Canonical image format, independent of the path extension."
           },
           "license": {
             "type": [
@@ -66,16 +74,22 @@
               "null"
             ]
           },
+          "path": {
+            "$ref": "#/components/schemas/ArchivePath",
+            "description": "Path to the emote image inside the archive."
+          },
           "poster": {
-            "type": [
-              "string",
-              "null"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ArchivePath",
+                "description": "Optional path to the poster image inside the archive."
+              }
             ]
           },
           "source": {
-            "type": "string"
-          },
-          "src": {
             "type": "string"
           }
         }
