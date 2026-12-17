@@ -46,6 +46,16 @@
 				<span class="card__chip" aria-hidden="true">ключи виджетов</span>
 			</a>
 		</li>
+		<li class="item">
+			<a class="card" href={resolve("article/steam-youtube-1200")}>
+				<span class="card__idx" aria-hidden="true">04</span>
+				<span class="card__body">
+					<span class="name">Статья</span>
+					<span class="url">/article/steam-youtube-1200</span>
+				</span>
+				<span class="card__chip" aria-hidden="true">steam · youtube</span>
+			</a>
+		</li>
 	</ul>
 </main>
 

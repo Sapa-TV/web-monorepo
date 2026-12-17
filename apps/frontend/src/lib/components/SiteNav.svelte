@@ -80,6 +80,9 @@
 			<span class="build-sha" title="Build commit">{GIT_SHA}</span>
 			<a class="nav-link" href={resolve("games")}>Игры</a>
 			<a class="nav-link" href={resolve("movies")}>Фильмы</a>
+			<a class="nav-link" href={resolve("article/steam-youtube-1200")}>
+				Статья
+			</a>
 			<a
 				class="nav-link nav-link--icon"
 				href={resolve("account")}
@@ -120,6 +123,9 @@
 	<div id="site-menu" class="site-menu" class:open={menuOpen}>
 		<a class="menu-link" href={resolve("games")}>Игры</a>
 		<a class="menu-link" href={resolve("movies")}>Фильмы</a>
+		<a class="menu-link" href={resolve("article/steam-youtube-1200")}>
+			Статья
+		</a>
 		<a class="menu-link" href={resolve("account")}>Аккаунт</a>
 		<DonateToggle />
 		<PushToggle label />
