@@ -27,4 +27,22 @@ runs:
         VPS_HOST: ${{ inputs.host }}
         VPS_PORT: ${{ inputs.port }}
       run: |
-        ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> "$HOME/.ssh/known_hosts"
+        if [ -z "$VPS_HOST" ] || [ -z "$VPS_PORT" ]; then
+          echo "VPS_HOST and VPS_PORT must not be empty" >&2
+          exit 1
+        fi
+        mkdir -p "$HOME/.ssh"
+        host_keys="$(mktemp)"
+        host_keys_err="$(mktemp)"
+        trap 'rm -f "$host_keys" "$host_keys_err"' EXIT
+        for attempt in 1 2 3; do
+          if ssh-keyscan -T 15 -p "$VPS_PORT" -H "$VPS_HOST" >"$host_keys" 2>"$host_keys_err" && [ -s "$host_keys" ]; then
+            cat "$host_keys" >> "$HOME/.ssh/known_hosts"
+            exit 0
+          fi
+          echo "ssh-keyscan attempt $attempt failed for port $VPS_PORT" >&2
+          cat "$host_keys_err" >&2
+          if [ "$attempt" -lt 3 ]; then sleep 5; fi
+        done
+        echo "Failed to fetch SSH host key after 3 attempts" >&2
+        exit 1
