@@ -28,10 +28,33 @@ entries live in IndexedDB.
 The local archive is optional. Put it at `public/catalog/archive.zip` to include
 it in the build. It uses the same ZIP format and manifest as the remote archive.
 
+## Browser smoke test
+
+```sh
+pnpm --filter extension test:browser
+```
+
+The smoke test builds the extension, starts the backend with a temporary catalog
+and without `CORS_ORIGINS`, opens unpacked Chromium, loads a Twitch page and
+checks that the content script received the remote catalog through the
+background worker. It adds `http://127.0.0.1/*` to the copied manifest so the
+local backend can be reached without an interactive permission prompt.
+
+Install Playwright Chromium once before the first run:
+
+```sh
+pnpm --filter extension exec playwright-core install chromium
+```
+
+Branded Chrome builds no longer support `--load-extension`. Set `CHROME_PATH` to
+a Chromium or Chrome for Testing executable to use another browser. Set
+`HEADED=1` to watch the browser.
+
 ## Commands
 
 ```sh
 pnpm --filter extension check
 pnpm --filter extension test
 pnpm --filter extension build
+pnpm --filter extension test:browser
 ```

@@ -4,9 +4,11 @@ import {
 	CATALOG_TIMEOUT_MS,
 	DEFAULT_CATALOG_URL,
 	DEFAULT_HOST_PERMISSION,
+	TWITCH_HOST_PERMISSION,
 } from "./config";
 import {
 	catalogHostPermission,
+	catalogPermissionToRevoke,
 	normalizeCatalogUrl,
 	resolveCatalogUrl,
 	storedCatalogOverride,
@@ -46,13 +48,23 @@ describe("settings", () => {
 			"http://localhost/*",
 		);
 	});
+
+	it("revokes only custom override host permissions", () => {
+		expect(catalogPermissionToRevoke(null)).toBeNull();
+		expect(catalogPermissionToRevoke("not a url")).toBeNull();
+		expect(catalogPermissionToRevoke(DEFAULT_CATALOG_URL)).toBeNull();
+		expect(catalogPermissionToRevoke(TWITCH_HOST_PERMISSION)).toBeNull();
+		expect(catalogPermissionToRevoke("https://override.example/archive")).toBe(
+			"https://override.example/*",
+		);
+	});
 });
 
 describe("manifest", () => {
 	it("derives host permissions from config and does not pin an extension key", () => {
 		const record = manifest as unknown as Record<string, unknown>;
 		expect(record.host_permissions).toContain(DEFAULT_HOST_PERMISSION);
-		expect(record.host_permissions).toContain("https://www.twitch.tv/*");
+		expect(record.host_permissions).toContain(TWITCH_HOST_PERMISSION);
 		expect(record.optional_host_permissions).toEqual([
 			"https://*/*",
 			"http://*/*",
@@ -99,6 +111,7 @@ describe("content catalog", () => {
 				etag: '"e"',
 				manifest: manifestData,
 				assets: new Map([["emotes/wave.svg", new Uint8Array([1])]]),
+				archive: new Uint8Array([1]),
 			},
 			() => "blob:test",
 		);

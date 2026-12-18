@@ -1,16 +1,39 @@
+import { CATALOG_TRANSPORT } from "@sapa-tv-ru/catalog-contract";
 import { describe, expect, it } from "vitest";
 import { fetchRemoteArchive, type CatalogFetchResponse } from "./remote";
 import { CATALOG_TIMEOUT_MS } from "../config";
+
+const VERSION_HEADER = CATALOG_TRANSPORT.versionHeader;
+const VERSION = String(CATALOG_TRANSPORT.version);
+
+function catalogHeaders(
+	status: number,
+	headers: Record<string, string> = {},
+): Record<string, string> {
+	const defaults: Record<string, string> = {};
+	if (status === 200) {
+		defaults["content-type"] = CATALOG_TRANSPORT.mediaType;
+	}
+	if (status === 200 || status === 304) {
+		defaults[VERSION_HEADER] = VERSION;
+	}
+	const normalized: Record<string, string> = {};
+	for (const [key, value] of Object.entries({ ...defaults, ...headers })) {
+		normalized[key.toLowerCase()] = value;
+	}
+	return normalized;
+}
 
 function response(
 	status: number,
 	body: Uint8Array,
 	headers: Record<string, string> = {},
 ): CatalogFetchResponse {
+	const allHeaders = catalogHeaders(status, headers);
 	return {
 		status,
 		ok: status >= 200 && status < 300,
-		headers: { get: (name) => headers[name.toLowerCase()] ?? null },
+		headers: { get: (name) => allHeaders[name.toLowerCase()] ?? null },
 		arrayBuffer: async () =>
 			body.buffer.slice(
 				body.byteOffset,
@@ -44,6 +67,18 @@ describe("fetchRemoteArchive", () => {
 		expect(Array.from(remote.archive ?? [])).toEqual([7, 8]);
 	});
 
+	it("accepts media type parameters", async () => {
+		const remote = await fetchRemoteArchive({
+			url: "https://example.test/archive",
+			etag: null,
+			fetch: async () =>
+				response(200, new Uint8Array([1]), {
+					"content-type": `${CATALOG_TRANSPORT.mediaType}; charset=binary`,
+				}),
+		});
+		expect(Array.from(remote.archive ?? [])).toEqual([1]);
+	});
+
 	it("handles 304 without a body", async () => {
 		let seenInit: RequestInit | undefined;
 		const remote = await fetchRemoteArchive({
@@ -73,6 +108,46 @@ describe("fetchRemoteArchive", () => {
 			},
 		});
 		expect(seenInit?.headers).toEqual({});
+	});
+
+	it("rejects a missing or wrong transport version", async () => {
+		await expect(
+			fetchRemoteArchive({
+				url: "https://example.test/archive",
+				etag: null,
+				fetch: async () =>
+					response(200, new Uint8Array([1]), { [VERSION_HEADER]: "" }),
+			}),
+		).rejects.toThrow(/transport version/);
+		await expect(
+			fetchRemoteArchive({
+				url: "https://example.test/archive",
+				etag: '"abc"',
+				fetch: async () =>
+					response(304, new Uint8Array(), { [VERSION_HEADER]: "2" }),
+			}),
+		).rejects.toThrow(/transport version/);
+	});
+
+	it("rejects a missing or wrong media type", async () => {
+		await expect(
+			fetchRemoteArchive({
+				url: "https://example.test/archive",
+				etag: null,
+				fetch: async () =>
+					response(200, new Uint8Array([1]), {
+						"content-type": "application/json",
+					}),
+			}),
+		).rejects.toThrow(/media type/);
+		await expect(
+			fetchRemoteArchive({
+				url: "https://example.test/archive",
+				etag: null,
+				fetch: async () =>
+					response(200, new Uint8Array([1]), { "content-type": "" }),
+			}),
+		).rejects.toThrow(/media type/);
 	});
 
 	it("rejects HTTP errors and invalid URLs", async () => {

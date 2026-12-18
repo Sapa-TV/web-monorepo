@@ -1,5 +1,8 @@
-export const DEFAULT_CATALOG_URL = "https://sapa-tv.ru/api/catalog/archive";
-export const DEFAULT_HOST_PERMISSION = "https://sapa-tv.ru/*";
+const DEFAULT_CATALOG_ORIGIN = "https://sapa-tv.ru";
+
+export const DEFAULT_CATALOG_URL = `${DEFAULT_CATALOG_ORIGIN}/api/catalog/archive`;
+export const DEFAULT_HOST_PERMISSION = `${DEFAULT_CATALOG_ORIGIN}/*`;
+export const TWITCH_HOST_PERMISSION = "https://www.twitch.tv/*";
 export const CATALOG_URL_STORAGE_KEY = "catalogUrl";
 export const CATALOG_TIMEOUT_MS = 3000;
 export const CATALOG_CHUNK_SIZE = 128 * 1024;

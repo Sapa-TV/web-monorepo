@@ -1,17 +1,19 @@
-import { CATALOG_TRANSPORT } from "@sapa-tv-ru/catalog-contract";
+import {
+	ARCHIVE_PATH_PATTERN,
+	CATALOG_TRANSPORT,
+	EMOTE_FORMATS,
+} from "@sapa-tv-ru/catalog-contract";
 import type {
 	EmoteCatalogManifest,
 	EmoteEntry,
 	EmoteFormat,
 } from "@sapa-tv-ru/catalog-contract";
 
-const EMOTE_FORMATS: ReadonlySet<string> = new Set([
-	"svg",
-	"webp",
-	"gif",
-	"apng",
-	"png",
-]);
+const ARCHIVE_PATH = new RegExp(ARCHIVE_PATH_PATTERN);
+
+function isEmoteFormat(value: string): value is EmoteFormat {
+	return (EMOTE_FORMATS as readonly string[]).includes(value);
+}
 
 export class CatalogValidationError extends Error {
 	constructor(message: string) {
@@ -21,15 +23,7 @@ export class CatalogValidationError extends Error {
 }
 
 export function isSafeArchivePath(value: unknown): value is string {
-	if (typeof value !== "string" || value.length === 0) return false;
-	if (value.startsWith("/")) return false;
-	if (/[\u0000-\u001f\u007f]/.test(value)) return false;
-	if (value.includes("\\")) return false;
-	if (value.includes(":")) return false;
-	if (value.includes("?") || value.includes("#")) return false;
-	return !value
-		.split("/")
-		.some((segment) => segment === "" || segment === "." || segment === "..");
+	return typeof value === "string" && ARCHIVE_PATH.test(value);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -135,7 +129,7 @@ function parseEmote(
 	}
 
 	const format = requireString(value, "format", context);
-	if (!EMOTE_FORMATS.has(format)) {
+	if (!isEmoteFormat(format)) {
 		throw new CatalogValidationError(
 			`${context}.format must be a supported emote format.`,
 		);
@@ -151,7 +145,7 @@ function parseEmote(
 	const entry: EmoteEntry = {
 		code,
 		path,
-		format: format as EmoteFormat,
+		format,
 		animated: value.animated,
 		source: value.source as string,
 	};

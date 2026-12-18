@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use catalog_model::openapi;
 use catalog_model::transport::{
-    ARCHIVE_FORMAT, ARCHIVE_MEDIA_TYPE, MANIFEST_PATH, TRANSPORT_VERSION,
+    ARCHIVE_FORMAT, ARCHIVE_MEDIA_TYPE, MANIFEST_PATH, TRANSPORT_VERSION, TRANSPORT_VERSION_HEADER,
 };
 use serde_json::json;
 
@@ -23,6 +23,7 @@ fn run() -> Result<(), String> {
         "archiveFormat": ARCHIVE_FORMAT,
         "manifestPath": MANIFEST_PATH,
         "mediaType": ARCHIVE_MEDIA_TYPE,
+        "versionHeader": TRANSPORT_VERSION_HEADER,
     }))
     .map_err(|e| format!("failed to serialize catalog transport: {e}"))?;
 

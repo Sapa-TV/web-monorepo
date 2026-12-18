@@ -1,4 +1,8 @@
-import { DEFAULT_CATALOG_URL } from "./config";
+import {
+	DEFAULT_CATALOG_URL,
+	DEFAULT_HOST_PERMISSION,
+	TWITCH_HOST_PERMISSION,
+} from "./config";
 
 export function normalizeCatalogUrl(input: string): string {
 	const trimmed = input.trim();
@@ -28,4 +32,24 @@ export function storedCatalogOverride(value: unknown): string | null {
 
 export function resolveCatalogUrl(storedValue: unknown): string {
 	return storedCatalogOverride(storedValue) ?? DEFAULT_CATALOG_URL;
+}
+
+export function catalogPermissionToRevoke(previousUrl: unknown): string | null {
+	const previous = storedCatalogOverride(previousUrl);
+	if (previous === null) {
+		return null;
+	}
+	let permission: string;
+	try {
+		permission = catalogHostPermission(previous);
+	} catch {
+		return null;
+	}
+	if (
+		permission === DEFAULT_HOST_PERMISSION ||
+		permission === TWITCH_HOST_PERMISSION
+	) {
+		return null;
+	}
+	return permission;
 }

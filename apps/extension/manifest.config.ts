@@ -1,4 +1,7 @@
-import { DEFAULT_HOST_PERMISSION } from "./src/config.ts";
+import {
+	DEFAULT_HOST_PERMISSION,
+	TWITCH_HOST_PERMISSION,
+} from "./src/config.ts";
 
 export default {
 	manifest_version: 3,
@@ -6,7 +9,7 @@ export default {
 	version: "0.1.0",
 	description: "Twitch chat emotes from the Sapa TV catalog.",
 	permissions: ["storage"],
-	host_permissions: ["https://www.twitch.tv/*", DEFAULT_HOST_PERMISSION],
+	host_permissions: [TWITCH_HOST_PERMISSION, DEFAULT_HOST_PERMISSION],
 	optional_host_permissions: ["https://*/*", "http://*/*"],
 	background: {
 		service_worker: "src/background/index.ts",
@@ -14,7 +17,7 @@ export default {
 	},
 	content_scripts: [
 		{
-			matches: ["https://www.twitch.tv/*"],
+			matches: [TWITCH_HOST_PERMISSION],
 			js: ["src/content/index.ts"],
 			run_at: "document_idle",
 		},

@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 base64 = { workspace = true }
+bytes = { workspace = true }
 better_tokio_select = { workspace = true }
 catalog-model = { workspace = true }
 chrono = { workspace = true }

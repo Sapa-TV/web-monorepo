@@ -102,7 +102,7 @@ fn builds_deterministic_archive_with_root_manifest() {
     assert!(first.etag().starts_with('"'));
     assert!(first.etag().ends_with('"'));
 
-    let entries = read_zip(first.bytes());
+    let entries = read_zip(&first.bytes());
     let names: Vec<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
     assert_eq!(
         names,
@@ -212,19 +212,6 @@ fn rejects_empty_code_and_invalid_manifest() {
         CatalogArchive::load_from_dir(catalog.path()).unwrap_err(),
         CatalogError::ManifestJson(_)
     ));
-}
-
-#[test]
-fn conditional_etag_matches_strong_weak_and_list_forms() {
-    let archive = CatalogArchive::load_from_dir(fixture().path()).unwrap();
-    let etag = archive.etag();
-
-    assert!(archive.is_not_modified(Some(etag)));
-    assert!(archive.is_not_modified(Some(&format!("{etag}, \"other\""))));
-    assert!(archive.is_not_modified(Some(&format!("W/{etag}"))));
-    assert!(archive.is_not_modified(Some("*")));
-    assert!(!archive.is_not_modified(Some("\"other\"")));
-    assert!(!archive.is_not_modified(None));
 }
 
 #[test]

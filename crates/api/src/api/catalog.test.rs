@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use axum::body::Body;
 use axum::body::to_bytes;
 use axum::http::{Request, StatusCode, header};
+use catalog_model::transport::TRANSPORT_VERSION_HEADER;
 use composition::catalog::CatalogArchive;
 use tower::ServiceExt;
 
@@ -85,6 +86,15 @@ async fn catalog_archive_returns_zip_with_etag_without_cookies_or_origin() {
             .unwrap(),
         expected_etag
     );
+    assert_eq!(
+        response
+            .headers()
+            .get(TRANSPORT_VERSION_HEADER)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "1"
+    );
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     assert!(body.starts_with(b"PK"));
 }
@@ -118,8 +128,38 @@ async fn catalog_archive_returns_not_modified_for_matching_etag() {
             .unwrap(),
         etag
     );
+    assert_eq!(
+        response
+            .headers()
+            .get(TRANSPORT_VERSION_HEADER)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "1"
+    );
     let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     assert!(body.is_empty());
+
+    for candidate in [
+        format!("W/{etag}"),
+        format!("\"other\", {etag}"),
+        "*".to_string(),
+    ] {
+        let response = test_router(
+            test_state_with_catalog(CatalogArchive::load_from_dir(&temp.dir).unwrap()).await,
+        )
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(api_path("/catalog/archive"))
+                .header(header::IF_NONE_MATCH, candidate)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+    }
 
     let response = test_router(
         test_state_with_catalog(CatalogArchive::load_from_dir(&temp.dir).unwrap()).await,

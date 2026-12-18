@@ -85,18 +85,34 @@ export class IndexedDbCatalogCache implements CatalogCache {
 
 	async set(value: CachedCatalog): Promise<void> {
 		const db = await openDatabase();
-		try {
+		await new Promise<void>((resolve, reject) => {
 			const transaction = db.transaction(CATALOG_CACHE_STORE_NAME, "readwrite");
 			const record: StoredCacheRecord = {
 				id: CATALOG_CACHE_KEY,
 				archive: value.archive.slice().buffer,
 				etag: value.etag,
 			};
-			await requestResult(
-				transaction.objectStore(CATALOG_CACHE_STORE_NAME).put(record),
-			);
-		} finally {
-			db.close();
-		}
+			const fail = (error: unknown): void => {
+				db.close();
+				reject(
+					error instanceof Error
+						? error
+						: new Error("Catalog cache write failed."),
+				);
+			};
+			transaction.oncomplete = () => {
+				db.close();
+				resolve();
+			};
+			transaction.onerror = () =>
+				fail(transaction.error ?? new Error("Catalog cache write failed."));
+			transaction.onabort = () =>
+				fail(transaction.error ?? new Error("Catalog cache write aborted."));
+			try {
+				transaction.objectStore(CATALOG_CACHE_STORE_NAME).put(record);
+			} catch (error) {
+				fail(error);
+			}
+		});
 	}
 }

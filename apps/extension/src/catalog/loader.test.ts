@@ -1,3 +1,4 @@
+import { CATALOG_TRANSPORT } from "@sapa-tv-ru/catalog-contract";
 import { describe, expect, it } from "vitest";
 import { archiveFor, baseManifest } from "./fixtures";
 import { loadCatalog, type CatalogLoadResult } from "./loader";
@@ -25,10 +26,20 @@ function response(
 	body: Uint8Array,
 	headers: Record<string, string> = {},
 ): CatalogFetchResponse {
+	const defaults: Record<string, string> = {
+		[CATALOG_TRANSPORT.versionHeader]: String(CATALOG_TRANSPORT.version),
+	};
+	if (status === 200) {
+		defaults["content-type"] = CATALOG_TRANSPORT.mediaType;
+	}
+	const allHeaders: Record<string, string> = {};
+	for (const [key, value] of Object.entries({ ...defaults, ...headers })) {
+		allHeaders[key.toLowerCase()] = value;
+	}
 	return {
 		status,
 		ok: status >= 200 && status < 300,
-		headers: { get: (name) => headers[name.toLowerCase()] ?? null },
+		headers: { get: (name) => allHeaders[name.toLowerCase()] ?? null },
 		arrayBuffer: async () =>
 			body.buffer.slice(
 				body.byteOffset,

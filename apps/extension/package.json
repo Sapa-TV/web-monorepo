@@ -7,7 +7,8 @@
 	"scripts": {
 		"build": "vite build",
 		"check": "tsc --noEmit",
-		"test": "vitest run"
+		"test": "vitest run",
+		"test:browser": "pnpm build && node scripts/browser-smoke.mjs"
 	},
 	"dependencies": {
 		"@sapa-tv-ru/catalog-contract": "workspace:*",
@@ -16,6 +17,7 @@
 	"devDependencies": {
 		"@crxjs/vite-plugin": "^3.0.0",
 		"@types/chrome": "^0.3.7",
+		"playwright-core": "^1.66.0",
 		"typescript": "^6.0.3",
 		"vite": "^8.0.16",
 		"vitest": "^4.1.8"

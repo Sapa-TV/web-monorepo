@@ -52,12 +52,14 @@ class FakePort implements CatalogPort {
 }
 
 function loadedCatalog(): LoadedCatalog {
-	const decoded = decodeCatalogArchive(archiveFor(baseManifest()));
+	const archive = archiveFor(baseManifest());
+	const decoded = decodeCatalogArchive(archive);
 	return {
 		status: "remote",
 		etag: '"etag"',
 		manifest: decoded.manifest,
 		assets: decoded.assets,
+		archive,
 	};
 }
 
@@ -75,7 +77,7 @@ describe("requestCatalogFromBackground", () => {
 			}
 			return [
 				catalogStartMessage(catalog),
-				...catalogChunkMessages(catalog, 2),
+				...catalogChunkMessages(catalog.archive, 2),
 				{ type: "catalog:done" },
 			];
 		});
@@ -101,7 +103,7 @@ describe("requestCatalogFromBackground", () => {
 		expect(portUnavailable(result)).toMatch(/connection closed/);
 
 		const malformed = new FakePort(() => [
-			{ type: "catalog:chunk", path: "x", index: 0, data: "AA==" },
+			{ type: "catalog:chunk", data: "AA==" },
 		]);
 		const malformedResult = await requestCatalogFromBackground(malformed);
 		expect(malformedResult.status).toBe("unavailable");

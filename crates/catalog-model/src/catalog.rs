@@ -20,7 +20,7 @@ impl Error for InvalidArchivePath {}
 #[serde(transparent)]
 #[schema(
     value_type = String,
-    pattern = "^(?!/)(?!.*\\\\)(?!.*:)(?!.*[?#])(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*/$)[\\s\\S]+$",
+    pattern = "^(?!/)(?!.*[\\u0000-\\u001f\\u007f])(?!.*\\\\)(?!.*:)(?!.*[?#])(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*/$)[\\s\\S]+$",
     description = "Path of a file inside the catalog archive, relative to the archive root."
 )]
 pub struct ArchivePath(String);

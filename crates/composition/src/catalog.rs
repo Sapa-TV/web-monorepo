@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use bytes::Bytes;
 use catalog_model::catalog::EmoteCatalogManifest;
 use catalog_model::transport::MANIFEST_PATH;
 use sha2::{Digest, Sha256};
@@ -60,7 +61,7 @@ pub enum CatalogError {
 #[non_exhaustive]
 #[derive(Clone)]
 pub struct CatalogArchive {
-    bytes: Arc<[u8]>,
+    bytes: Bytes,
     etag: String,
 }
 
@@ -149,30 +150,19 @@ impl CatalogArchive {
             writer.write_all(&bytes)?;
         }
 
-        let bytes: Arc<[u8]> = Arc::from(writer.finish()?.into_inner());
+        let bytes = Bytes::from(writer.finish()?.into_inner());
         let digest = Sha256::digest(&bytes);
         let etag = format!("\"{}\"", URL_SAFE_NO_PAD.encode(digest));
 
         Ok(Self { bytes, etag })
     }
 
-    pub fn bytes(&self) -> &[u8] {
-        &self.bytes
+    pub fn bytes(&self) -> Bytes {
+        self.bytes.clone()
     }
 
     pub fn etag(&self) -> &str {
         &self.etag
-    }
-
-    pub fn is_not_modified(&self, if_none_match: Option<&str>) -> bool {
-        if_none_match.is_some_and(|header| {
-            header.split(',').any(|candidate| {
-                let candidate = candidate.trim();
-                candidate == "*"
-                    || candidate == self.etag
-                    || candidate.strip_prefix("W/") == Some(self.etag.as_str())
-            })
-        })
     }
 }
 

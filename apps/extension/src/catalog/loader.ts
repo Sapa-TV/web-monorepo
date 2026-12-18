@@ -11,6 +11,7 @@ export interface LoadedCatalog {
 	status: AvailableCatalogStatus;
 	manifest: EmoteCatalogManifest;
 	assets: Map<string, Uint8Array>;
+	archive: Uint8Array;
 	etag: string | null;
 }
 
@@ -68,6 +69,7 @@ export async function loadCatalog(
 				status: "cached",
 				manifest: decoded.manifest,
 				assets: decoded.assets,
+				archive: cached.archive,
 				etag: cached.etag ?? remote.etag,
 			};
 		}
@@ -89,6 +91,7 @@ export async function loadCatalog(
 			status: "remote",
 			manifest: decoded.manifest,
 			assets: decoded.assets,
+			archive: remote.archive,
 			etag: remote.etag,
 		};
 	} catch (error) {
@@ -104,6 +107,7 @@ export async function loadCatalog(
 				status: "cached",
 				manifest: decoded.manifest,
 				assets: decoded.assets,
+				archive: cached.archive,
 				etag: cached.etag,
 			};
 		} catch (error) {
@@ -121,6 +125,7 @@ export async function loadCatalog(
 				status: "local",
 				manifest: decoded.manifest,
 				assets: decoded.assets,
+				archive: localArchive,
 				etag: null,
 			};
 		}

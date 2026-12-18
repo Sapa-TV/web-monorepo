@@ -1,7 +1,7 @@
 use axum::body::Body;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use catalog_model::transport::ARCHIVE_MEDIA_TYPE;
+use catalog_model::transport::{ARCHIVE_MEDIA_TYPE, TRANSPORT_VERSION, TRANSPORT_VERSION_HEADER};
 use composition::catalog::CatalogState;
 
 pub fn catalog_archive_response(catalog: &CatalogState, if_none_match: Option<&str>) -> Response {
@@ -18,9 +18,9 @@ pub fn catalog_archive_response(catalog: &CatalogState, if_none_match: Option<&s
             );
             response
         }
-        CatalogState::Ready(archive) if archive.is_not_modified(if_none_match) => {
+        CatalogState::Ready(archive) if is_not_modified(archive.etag(), if_none_match) => {
             let mut response = StatusCode::NOT_MODIFIED.into_response();
-            insert_etag(&mut response, archive.etag());
+            insert_archive_headers(&mut response, archive.etag());
             response
         }
         CatalogState::Ready(archive) => {
@@ -36,17 +36,31 @@ pub fn catalog_archive_response(catalog: &CatalogState, if_none_match: Option<&s
                         HeaderValue::from_static("public, max-age=0, must-revalidate"),
                     ),
                 ],
-                Body::from(archive.bytes().to_vec()),
+                Body::from(archive.bytes()),
             )
                 .into_response();
-            insert_etag(&mut response, archive.etag());
+            insert_archive_headers(&mut response, archive.etag());
             response
         }
     }
 }
 
-fn insert_etag(response: &mut Response, etag: &str) {
+fn is_not_modified(etag: &str, if_none_match: Option<&str>) -> bool {
+    if_none_match.is_some_and(|header| {
+        header.split(',').any(|candidate| {
+            let candidate = candidate.trim();
+            candidate == "*" || candidate == etag || candidate.strip_prefix("W/") == Some(etag)
+        })
+    })
+}
+
+fn insert_archive_headers(response: &mut Response, etag: &str) {
     if let Ok(value) = HeaderValue::from_str(etag) {
         response.headers_mut().insert(header::ETAG, value);
+    }
+    if let Ok(value) = HeaderValue::from_str(&TRANSPORT_VERSION.to_string()) {
+        response
+            .headers_mut()
+            .insert(HeaderName::from_static(TRANSPORT_VERSION_HEADER), value);
     }
 }

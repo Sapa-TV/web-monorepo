@@ -1,4 +1,9 @@
+import { CATALOG_TRANSPORT } from "@sapa-tv-ru/catalog-contract";
 import { CATALOG_TIMEOUT_MS } from "../config";
+import { CatalogValidationError } from "./validation";
+
+const EXPECTED_TRANSPORT_VERSION = String(CATALOG_TRANSPORT.version);
+const EXPECTED_MEDIA_TYPE = CATALOG_TRANSPORT.mediaType;
 
 export interface CatalogFetchResponse {
 	status: number;
@@ -54,6 +59,19 @@ export async function fetchRemoteArchive(
 			headers,
 			signal: controller.signal,
 		});
+		if (response.status !== 304 && !response.ok) {
+			throw new Error(
+				`Catalog request failed with HTTP status ${response.status}.`,
+			);
+		}
+		const version = response.headers
+			.get(CATALOG_TRANSPORT.versionHeader)
+			?.trim();
+		if (version !== EXPECTED_TRANSPORT_VERSION) {
+			throw new CatalogValidationError(
+				`Catalog transport version must be ${EXPECTED_TRANSPORT_VERSION}.`,
+			);
+		}
 		if (response.status === 304) {
 			return {
 				archive: null,
@@ -61,9 +79,15 @@ export async function fetchRemoteArchive(
 				notModified: true,
 			};
 		}
-		if (!response.ok) {
-			throw new Error(
-				`Catalog request failed with HTTP status ${response.status}.`,
+		const mediaType =
+			response.headers
+				.get("content-type")
+				?.split(";")[0]
+				?.trim()
+				.toLowerCase() ?? "";
+		if (mediaType !== EXPECTED_MEDIA_TYPE) {
+			throw new CatalogValidationError(
+				`Catalog media type must be ${EXPECTED_MEDIA_TYPE}.`,
 			);
 		}
 		const archive = new Uint8Array(await response.arrayBuffer());

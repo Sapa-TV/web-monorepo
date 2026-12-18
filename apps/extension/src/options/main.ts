@@ -1,6 +1,7 @@
 import { CATALOG_URL_STORAGE_KEY, DEFAULT_CATALOG_URL } from "../config";
 import {
 	catalogHostPermission,
+	catalogPermissionToRevoke,
 	normalizeCatalogUrl,
 	resolveCatalogUrl,
 	storedCatalogOverride,
@@ -21,14 +22,27 @@ const form = requireElement("#catalog-form", HTMLFormElement);
 const input = requireElement("#catalog-url", HTMLInputElement);
 const resetButton = requireElement("#reset-catalog-url", HTMLButtonElement);
 const status = requireElement("#status", HTMLParagraphElement);
+let activeOverride: string | null = null;
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
+async function removePermission(permission: string | null): Promise<boolean> {
+	if (permission === null) {
+		return true;
+	}
+	try {
+		return await chrome.permissions.remove({ origins: [permission] });
+	} catch {
+		return false;
+	}
+}
+
 async function refreshFromStorage(): Promise<void> {
 	const stored = await chrome.storage.local.get(CATALOG_URL_STORAGE_KEY);
 	const override = storedCatalogOverride(stored[CATALOG_URL_STORAGE_KEY]);
+	activeOverride = override;
 	input.placeholder = DEFAULT_CATALOG_URL;
 	input.value = override ?? "";
 	status.textContent =
@@ -37,12 +51,21 @@ async function refreshFromStorage(): Promise<void> {
 			: "A custom catalog URL is active.";
 }
 
+async function clearCatalogUrl(): Promise<void> {
+	const previousPermission = catalogPermissionToRevoke(activeOverride);
+	await chrome.storage.local.remove(CATALOG_URL_STORAGE_KEY);
+	activeOverride = null;
+	input.value = "";
+	const revoked = await removePermission(previousPermission);
+	status.textContent = revoked
+		? `Using the default catalog URL: ${resolveCatalogUrl(null)}`
+		: `Using the default catalog URL: ${resolveCatalogUrl(null)} The previous host permission could not be removed.`;
+}
+
 async function saveCatalogUrl(): Promise<void> {
 	const raw = input.value.trim();
 	if (raw === "") {
-		await chrome.storage.local.remove(CATALOG_URL_STORAGE_KEY);
-		input.value = "";
-		status.textContent = "Using the default catalog URL.";
+		await clearCatalogUrl();
 		return;
 	}
 
@@ -68,17 +91,19 @@ async function saveCatalogUrl(): Promise<void> {
 		return;
 	}
 
+	const previousPermission = catalogPermissionToRevoke(activeOverride);
 	await chrome.storage.local.set({
 		[CATALOG_URL_STORAGE_KEY]: normalized,
 	});
+	activeOverride = normalized;
 	input.value = normalized;
-	status.textContent = "Custom catalog URL saved.";
-}
-
-async function resetCatalogUrl(): Promise<void> {
-	await chrome.storage.local.remove(CATALOG_URL_STORAGE_KEY);
-	input.value = "";
-	status.textContent = `Using the default catalog URL: ${resolveCatalogUrl(null)}`;
+	const revoked =
+		previousPermission === permission
+			? true
+			: await removePermission(previousPermission);
+	status.textContent = revoked
+		? "Custom catalog URL saved."
+		: "Custom catalog URL saved. The previous host permission could not be removed.";
 }
 
 form.addEventListener("submit", (event) => {
@@ -89,7 +114,7 @@ form.addEventListener("submit", (event) => {
 });
 
 resetButton.addEventListener("click", () => {
-	void resetCatalogUrl().catch((error: unknown) => {
+	void clearCatalogUrl().catch((error: unknown) => {
 		status.textContent = `Reset failed: ${errorMessage(error)}`;
 	});
 });

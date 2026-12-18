@@ -74,6 +74,7 @@ describe("validateManifest", () => {
 			"emotes//emote.svg",
 			"emotes/emote.svg?x=1",
 			"emotes/emote.svg#frag",
+			"emotes/emote\u0000.svg",
 		]) {
 			const manifest = baseManifest();
 			(manifest.emotes[0] as unknown as Record<string, unknown>).path = path;

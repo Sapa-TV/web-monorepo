@@ -30,6 +30,7 @@ rustflags = ["-Awarnings"]
 
 [workspace.dependencies]
 axum = "0.8.9"
+bytes = "1.12.1"
 better_tokio_select = "0.2.0"
 rand = "0.10.2"
 serde = "1.0.229"

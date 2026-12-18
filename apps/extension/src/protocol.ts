@@ -1,11 +1,10 @@
-import type { EmoteCatalogManifest } from "@sapa-tv-ru/catalog-contract";
 import { CATALOG_CHUNK_SIZE } from "./config";
+import { decodeCatalogArchive } from "./catalog/archive";
 import type {
 	AvailableCatalogStatus,
 	CatalogLoadResult,
 	LoadedCatalog,
 } from "./catalog/loader";
-import { validateManifest } from "./catalog/validation";
 
 export interface CatalogLoadMessage {
 	type: "catalog:load";
@@ -15,14 +14,11 @@ export interface CatalogStartMessage {
 	type: "catalog:start";
 	status: AvailableCatalogStatus;
 	etag: string | null;
-	manifest: EmoteCatalogManifest;
-	assets: Array<{ path: string; size: number }>;
+	byteLength: number;
 }
 
 export interface CatalogChunkMessage {
 	type: "catalog:chunk";
-	path: string;
-	index: number;
 	data: string;
 }
 
@@ -84,33 +80,22 @@ export function catalogStartMessage(
 		type: "catalog:start",
 		status: catalog.status,
 		etag: catalog.etag,
-		manifest: catalog.manifest,
-		assets: Array.from(catalog.assets, ([path, bytes]) => ({
-			path,
-			size: bytes.length,
-		})),
+		byteLength: catalog.archive.length,
 	};
 }
 
 export function* catalogChunkMessages(
-	catalog: LoadedCatalog,
+	archive: Uint8Array,
 	chunkSize = CATALOG_CHUNK_SIZE,
 ): Generator<CatalogChunkMessage> {
 	if (!Number.isInteger(chunkSize) || chunkSize <= 0) {
 		throw new Error("Catalog chunk size must be a positive integer.");
 	}
-	for (const [path, bytes] of catalog.assets) {
-		let index = 0;
-		for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-			const chunk = bytes.subarray(offset, offset + chunkSize);
-			yield {
-				type: "catalog:chunk",
-				path,
-				index,
-				data: encodeBase64(chunk),
-			};
-			index += 1;
-		}
+	for (let offset = 0; offset < archive.length; offset += chunkSize) {
+		yield {
+			type: "catalog:chunk",
+			data: encodeBase64(archive.subarray(offset, offset + chunkSize)),
+		};
 	}
 }
 
@@ -124,43 +109,28 @@ function parseAvailableStatus(value: unknown): AvailableCatalogStatus {
 function parseStartMessage(
 	message: Record<string, unknown>,
 ): CatalogStartMessage {
-	if (!Array.isArray(message.assets)) {
-		throw new Error("Catalog start message has no asset list.");
+	if (
+		typeof message.byteLength !== "number" ||
+		!Number.isInteger(message.byteLength) ||
+		message.byteLength < 0
+	) {
+		throw new Error("Catalog start message has an invalid byte length.");
 	}
-	const seen = new Set<string>();
-	const assets: Array<{ path: string; size: number }> = [];
-	for (const asset of message.assets) {
-		if (!isRecord(asset)) {
-			throw new Error("Catalog asset descriptor must be an object.");
-		}
-		if (typeof asset.path !== "string" || asset.path === "") {
-			throw new Error("Catalog asset path must be a non-empty string.");
-		}
-		if (
-			typeof asset.size !== "number" ||
-			!Number.isInteger(asset.size) ||
-			asset.size < 0
-		) {
-			throw new Error("Catalog asset size must be a non-negative integer.");
-		}
-		if (seen.has(asset.path)) {
-			throw new Error(`Catalog asset path is repeated: ${asset.path}.`);
-		}
-		seen.add(asset.path);
-		assets.push({ path: asset.path, size: asset.size });
+	if (message.etag !== null && typeof message.etag !== "string") {
+		throw new Error("Catalog start message has an invalid ETag.");
 	}
 	return {
 		type: "catalog:start",
 		status: parseAvailableStatus(message.status),
-		etag: typeof message.etag === "string" ? message.etag : null,
-		manifest: validateManifest(message.manifest),
-		assets,
+		etag: message.etag,
+		byteLength: message.byteLength,
 	};
 }
 
 export class CatalogMessageCollector {
 	private start: CatalogStartMessage | null = null;
-	private chunks = new Map<string, Uint8Array[]>();
+	private chunks: Uint8Array[] = [];
+	private received = 0;
 
 	handle(message: unknown): CatalogLoadResult | null {
 		if (!isRecord(message) || typeof message.type !== "string") {
@@ -181,9 +151,9 @@ export class CatalogMessageCollector {
 			if (this.start !== null) {
 				throw new Error("Catalog stream started twice.");
 			}
-			const start = parseStartMessage(message);
-			this.start = start;
-			this.chunks = new Map(start.assets.map((asset) => [asset.path, []]));
+			this.start = parseStartMessage(message);
+			this.chunks = [];
+			this.received = 0;
 			return null;
 		}
 
@@ -196,54 +166,34 @@ export class CatalogMessageCollector {
 		}
 
 		if (message.type === "catalog:chunk") {
-			if (
-				typeof message.path !== "string" ||
-				typeof message.index !== "number" ||
-				!Number.isInteger(message.index) ||
-				message.index < 0 ||
-				typeof message.data !== "string"
-			) {
+			if (typeof message.data !== "string") {
 				throw new Error("Catalog chunk message is malformed.");
 			}
-			const chunks = this.chunks.get(message.path);
-			if (chunks === undefined) {
-				throw new Error(`Catalog chunk has unknown path: ${message.path}.`);
+			const bytes = decodeBase64(message.data);
+			if (this.received + bytes.length > this.start.byteLength) {
+				throw new Error("Catalog archive size does not match.");
 			}
-			if (message.index !== chunks.length) {
-				throw new Error(
-					`Catalog chunk index is out of order: ${message.path}.`,
-				);
-			}
-			chunks.push(decodeBase64(message.data));
+			this.chunks.push(bytes);
+			this.received += bytes.length;
 			return null;
 		}
 
-		if (message.type === "catalog:done") {
-			const assets = new Map<string, Uint8Array>();
-			for (const descriptor of this.start.assets) {
-				const chunks = this.chunks.get(descriptor.path) ?? [];
-				const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-				if (total !== descriptor.size) {
-					throw new Error(
-						`Catalog asset size does not match for ${descriptor.path}.`,
-					);
-				}
-				const bytes = new Uint8Array(total);
-				let offset = 0;
-				for (const chunk of chunks) {
-					bytes.set(chunk, offset);
-					offset += chunk.length;
-				}
-				assets.set(descriptor.path, bytes);
-			}
-			return {
-				status: this.start.status,
-				manifest: this.start.manifest,
-				assets,
-				etag: this.start.etag,
-			};
+		if (this.received !== this.start.byteLength) {
+			throw new Error("Catalog archive size does not match.");
 		}
-
-		throw new Error(`Unknown catalog message type: ${message.type}.`);
+		const archive = new Uint8Array(this.received);
+		let offset = 0;
+		for (const chunk of this.chunks) {
+			archive.set(chunk, offset);
+			offset += chunk.length;
+		}
+		const decoded = decodeCatalogArchive(archive);
+		return {
+			status: this.start.status,
+			manifest: decoded.manifest,
+			assets: decoded.assets,
+			archive,
+			etag: this.start.etag,
+		};
 	}
 }

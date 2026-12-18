@@ -1,6 +1,201 @@
 id: no-control-flow-in-api
 snapshots:
   ? |-
+    #[utoipa::path(delete, path = "/rarities/{id}")]
+    async fn delete_rarity(State(state): State<AppState>, Path(params): Path<RarityIdParam>) -> Result<StatusCode, ApiError> {
+        let deleted = state.rarity_service.delete(params.id).await?;
+        if !deleted {
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "rarity not found"));
+        }
+        Ok(StatusCode::NO_CONTENT)
+    }
+  : labels:
+    - source: |-
+        if !deleted {
+                return Err(ApiError::new(StatusCode::NOT_FOUND, "rarity not found"));
+            }
+      style: primary
+      start: 241
+      end: 338
+    - source: '#[utoipa::path(delete, path = "/rarities/{id}")]'
+      style: secondary
+      start: 0
+      end: 48
+    - source: |-
+        async fn delete_rarity(State(state): State<AppState>, Path(params): Path<RarityIdParam>) -> Result<StatusCode, ApiError> {
+            let deleted = state.rarity_service.delete(params.id).await?;
+            if !deleted {
+                return Err(ApiError::new(StatusCode::NOT_FOUND, "rarity not found"));
+            }
+            Ok(StatusCode::NO_CONTENT)
+        }
+      style: secondary
+      start: 49
+      end: 371
+  ? |-
+    #[utoipa::path(get, path = "/entries")]
+    async fn entries(page: Page) -> Vec<QueueEntryResponse> {
+        page.entries.iter().map(|entry| {
+            if entry.active {
+                QueueEntryResponse::from(entry)
+            } else {
+                QueueEntryResponse::from(entry).without_status()
+            }
+        }).collect()
+    }
+  : labels:
+    - source: |-
+        if entry.active {
+                    QueueEntryResponse::from(entry)
+                } else {
+                    QueueEntryResponse::from(entry).without_status()
+                }
+      style: primary
+      start: 144
+      end: 293
+    - source: '#[utoipa::path(get, path = "/entries")]'
+      style: secondary
+      start: 0
+      end: 39
+    - source: |-
+        async fn entries(page: Page) -> Vec<QueueEntryResponse> {
+            page.entries.iter().map(|entry| {
+                if entry.active {
+                    QueueEntryResponse::from(entry)
+                } else {
+                    QueueEntryResponse::from(entry).without_status()
+                }
+            }).collect()
+        }
+      style: secondary
+      start: 40
+      end: 312
+  ? |-
+    #[utoipa::path(get, path = "/resolve")]
+    async fn resolve(user_platforms: Vec<UserPlatform>) -> Vec<String> {
+        let mut result = Vec::new();
+        for up in user_platforms {
+            result.push(up.platform_user_id);
+        }
+        result
+    }
+  : labels:
+    - source: |-
+        for up in user_platforms {
+                result.push(up.platform_user_id);
+            }
+      style: primary
+      start: 146
+      end: 220
+    - source: '#[utoipa::path(get, path = "/resolve")]'
+      style: secondary
+      start: 0
+      end: 39
+    - source: |-
+        async fn resolve(user_platforms: Vec<UserPlatform>) -> Vec<String> {
+            let mut result = Vec::new();
+            for up in user_platforms {
+                result.push(up.platform_user_id);
+            }
+            result
+        }
+      style: secondary
+      start: 40
+      end: 233
+  ? |-
+    #[utoipa::path(get, path = "/run")]
+    async fn run() {
+        loop {
+            break;
+        }
+    }
+  : labels:
+    - source: |-
+        loop {
+                break;
+            }
+      style: primary
+      start: 57
+      end: 84
+    - source: '#[utoipa::path(get, path = "/run")]'
+      style: secondary
+      start: 0
+      end: 35
+    - source: |-
+        async fn run() {
+            loop {
+                break;
+            }
+        }
+      style: secondary
+      start: 36
+      end: 86
+  ? |-
+    #[utoipa::path(get, path = "/status")]
+    async fn status(State(state): State<AppState>) -> Result<StatusCode, ApiError> {
+        if state.busy() {
+            Ok(StatusCode::SERVICE_UNAVAILABLE)
+        } else {
+            Ok(StatusCode::OK)
+        }
+    }
+  : labels:
+    - source: |-
+        if state.busy() {
+                Ok(StatusCode::SERVICE_UNAVAILABLE)
+            } else {
+                Ok(StatusCode::OK)
+            }
+      style: primary
+      start: 124
+      end: 231
+    - source: '#[utoipa::path(get, path = "/status")]'
+      style: secondary
+      start: 0
+      end: 38
+    - source: |-
+        async fn status(State(state): State<AppState>) -> Result<StatusCode, ApiError> {
+            if state.busy() {
+                Ok(StatusCode::SERVICE_UNAVAILABLE)
+            } else {
+                Ok(StatusCode::OK)
+            }
+        }
+      style: secondary
+      start: 39
+      end: 233
+  ? |-
+    #[utoipa::path(get, path = "/ws")]
+    async fn handle(msg: ClientMessage) -> ServerMessage {
+        match msg {
+            ClientMessage::Auth { token } => ServerMessage::AuthOk,
+            ClientMessage::Complete { entry_id } => ServerMessage::CompleteOk { entry_id },
+        }
+    }
+  : labels:
+    - source: |-
+        match msg {
+                ClientMessage::Auth { token } => ServerMessage::AuthOk,
+                ClientMessage::Complete { entry_id } => ServerMessage::CompleteOk { entry_id },
+            }
+      style: primary
+      start: 94
+      end: 263
+    - source: '#[utoipa::path(get, path = "/ws")]'
+      style: secondary
+      start: 0
+      end: 34
+    - source: |-
+        async fn handle(msg: ClientMessage) -> ServerMessage {
+            match msg {
+                ClientMessage::Auth { token } => ServerMessage::AuthOk,
+                ClientMessage::Complete { entry_id } => ServerMessage::CompleteOk { entry_id },
+            }
+        }
+      style: secondary
+      start: 35
+      end: 265
+  ? |-
     async fn create_session(State(state): State<AppState>, headers: HeaderMap, Json(body): Json<CreateSessionRequest>) -> Result<(StatusCode, HeaderMap, Json<SessionResponse>), SessionServiceError> {
         let login_cookie = read_cookie(&headers, LOGIN_COOKIE);
         if login_cookie.as_deref() != Some(body.ticket.as_str()) {

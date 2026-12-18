@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { baseManifest, archiveFor } from "./catalog/fixtures";
-import type { LoadedCatalog } from "./catalog/loader";
+import { archiveFor, baseManifest } from "./catalog/fixtures";
 import { decodeCatalogArchive } from "./catalog/archive";
+import type { LoadedCatalog } from "./catalog/loader";
 import {
 	CatalogMessageCollector,
 	catalogChunkMessages,
@@ -13,12 +13,14 @@ import {
 } from "./protocol";
 
 function loadedCatalog(): LoadedCatalog {
-	const decoded = decodeCatalogArchive(archiveFor(baseManifest()));
+	const archive = archiveFor(baseManifest());
+	const decoded = decodeCatalogArchive(archive);
 	return {
 		status: "remote",
 		etag: '"etag"',
 		manifest: decoded.manifest,
 		assets: decoded.assets,
+		archive,
 	};
 }
 
@@ -43,11 +45,11 @@ describe("catalog protocol", () => {
 		expect(() => decodeBase64("***")).toThrow(/base64/);
 	});
 
-	it("streams manifest and assets through the collector", () => {
+	it("streams the validated archive and decodes it once", () => {
 		const catalog = loadedCatalog();
 		const messages: CatalogOutboundMessage[] = [
 			catalogStartMessage(catalog),
-			...catalogChunkMessages(catalog, 2),
+			...catalogChunkMessages(catalog.archive, 2),
 			{ type: "catalog:done" },
 		];
 		const result = collect(messages);
@@ -55,6 +57,7 @@ describe("catalog protocol", () => {
 		if (result === null || result.status === "unavailable") return;
 		expect(result.manifest).toEqual(catalog.manifest);
 		expect(result.etag).toBe('"etag"');
+		expect(Array.from(result.archive)).toEqual(Array.from(catalog.archive));
 		for (const [path, bytes] of catalog.assets) {
 			expect(Array.from(result.assets.get(path) ?? [])).toEqual(
 				Array.from(bytes),
@@ -69,16 +72,23 @@ describe("catalog protocol", () => {
 
 		const catalog = loadedCatalog();
 		const start = catalogStartMessage(catalog);
-		const chunk = catalogChunkMessages(catalog, 1000).next().value;
+		const chunk = catalogChunkMessages(catalog.archive, 1000).next().value;
 		if (chunk === undefined) throw new Error("expected chunk");
 
 		expect(() => collect([chunk])).toThrow(/before catalog start/);
-		expect(() => collect([start, { ...chunk, index: 1 }])).toThrow(
-			/out of order/,
+		expect(() => collect([{ ...start, byteLength: -1 }])).toThrow(
+			/byte length/,
 		);
+		expect(() =>
+			collect([start, { type: "catalog:chunk", data: "***" }]),
+		).toThrow(/base64/);
 		expect(() => collect([start, { type: "catalog:done" }])).toThrow(
 			/size does not match/,
 		);
+		expect(() => collect([{ ...start, byteLength: 1 }, chunk])).toThrow(
+			/size does not match/,
+		);
+		expect(() => collect([start, start])).toThrow(/started twice/);
 		expect(() =>
 			new CatalogMessageCollector().handle({ type: "unknown" }),
 		).toThrow(/Unknown catalog message/);

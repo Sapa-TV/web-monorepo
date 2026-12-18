@@ -72,7 +72,7 @@ async function respondToPort(port: chrome.runtime.Port): Promise<void> {
 	}
 
 	if (!sendMessage(port, catalogStartMessage(result))) return;
-	for (const message of catalogChunkMessages(result)) {
+	for (const message of catalogChunkMessages(result.archive)) {
 		if (!sendMessage(port, message)) return;
 	}
 	sendMessage(port, { type: "catalog:done" });

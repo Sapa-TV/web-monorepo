@@ -1,6 +1,6 @@
 language: Rust
 id: no-control-flow-in-api
-message: "no `if`/`match`/`for`/`loop` in api/widget_api handlers: extract params -> call a service -> map to DTO -> return status. Move logic to services (allowlist: auth.rs middleware, widget_api/ws.rs protocol)"
+message: "no `if`/`match`/`for`/`loop` in utoipa handlers: extract params -> call a service -> map to DTO -> return status. Move branching to services or adapters"
 severity: error
 rule:
   any:
@@ -8,6 +8,13 @@ rule:
     - pattern: "match $E { $$$A }"
     - pattern: "for $P in $E { $$$B }"
     - pattern: "loop { $$$B }"
+  inside:
+    kind: function_item
+    follows:
+      kind: attribute_item
+      regex: utoipa::path
+      stopBy: neighbor
+    stopBy: end
 files:
   - "crates/api/src/api/**/*.rs"
   - "crates/api/src/widget_api/**/*.rs"

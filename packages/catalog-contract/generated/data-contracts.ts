@@ -4,7 +4,7 @@ export type EmoteFormat = "svg" | "webp" | "gif" | "apng" | "png";
 
 /**
  * Path of a file inside the catalog archive, relative to the archive root.
- * @pattern ^(?!/)(?!.*\\)(?!.*:)(?!.*[?#])(?!.*(?:^|/)\.{1,2}(?:/|$))(?!.*\//)(?!.*\/$)[\s\S]+$
+ * @pattern ^(?!/)(?!.*[\u0000-\u001f\u007f])(?!.*\\)(?!.*:)(?!.*[?#])(?!.*(?:^|/)\.{1,2}(?:/|$))(?!.*\//)(?!.*\/$)[\s\S]+$
  */
 export type ArchivePath = string;
 
