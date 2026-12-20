@@ -1,25 +1,55 @@
-from_latest_tag = false
-ignore_merge_commits = false
-ignore_fixup_commits = false
-disable_changelog = false
-disable_bump_commit = false
-generate_mono_repository_global_tag = true
+from_latest_tag = true
+generate_mono_repository_global_tag = false
 generate_mono_repository_package_tags = true
-branch_whitelist = []
-pre = "alpha.*"
+tag_prefix = "v"
+monorepo_version_separator = "-"
 skip_ci = "[skip ci]"
-skip_untracked = false
-pre_bump_hooks = []
-post_bump_hooks = []
-pre_package_bump_hooks = []
-post_package_bump_hooks = []
 
-[git_hooks]
+[monorepo.packages.backend]
+path = "apps/backend"
+public_api = false
+include = [
+	"crates/api/**",
+	"crates/catalog-model/**",
+	"crates/composition/**",
+	"crates/domain/**",
+	"crates/model/**",
+	"crates/storage-inmemory/**",
+	"crates/storage-sqlite/**",
+	"crates/vk-video-live/**",
+	"tools/gen-openapi/**",
+	"tools/gen-catalog-contract/**",
+	"Cargo.toml",
+	"Cargo.lock",
+	"rust-toolchain.toml",
+]
+pre_bump_hooks = [
+	"cargo set-version -p backend {{version}}",
+	"cargo check --quiet --package backend",
+	"git add Cargo.toml :/Cargo.lock",
+]
 
-[commit_types]
+[monorepo.packages.extension]
+path = "apps/extension"
+public_api = false
+pre_bump_hooks = [
+	"pnpm version {{version}} --no-git-tag-version --no-git-checks",
+	"git add package.json",
+]
 
-[changelog]
-path = "CHANGELOG.md"
-authors = []
-
-[bump_profiles]
+[monorepo.packages.catalog-contract]
+path = "packages/catalog-contract"
+public_api = false
+include = [
+	"crates/catalog-model/**",
+	"tools/gen-catalog-contract/**",
+	"generated/catalog.openapi.json",
+	"generated/catalog.transport.json",
+	"Cargo.toml",
+	"Cargo.lock",
+	"rust-toolchain.toml",
+]
+pre_bump_hooks = [
+	"pnpm version {{version}} --no-git-tag-version --no-git-checks",
+	"git add package.json",
+]

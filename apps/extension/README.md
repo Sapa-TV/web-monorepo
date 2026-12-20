@@ -50,6 +50,20 @@ Branded Chrome builds no longer support `--load-extension`. Set `CHROME_PATH` to
 a Chromium or Chrome for Testing executable to use another browser. Set
 `HEADED=1` to watch the browser.
 
+## Release
+
+`manifest.config.ts` reads `version` from `package.json`. The `extension-v*`
+release builds `dist`, checks the manifest version and writes
+`release/extension-<version>.zip` plus a signed
+`release/extension-<version>.crx`. CRX signing requires `EXTENSION_CRX_KEY_PATH`
+to point to the PEM private key; set the `EXTENSION_CRX_KEY` repository secret
+for CI. See `docs/release.md`.
+
+```sh
+EXTENSION_CRX_KEY_PATH=/path/to/key.pem \
+	pnpm --filter extension exec node scripts/package-release.mjs --version <version>
+```
+
 ## Commands
 
 ```sh

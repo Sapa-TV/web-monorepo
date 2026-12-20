@@ -61,12 +61,11 @@ reqwest = "0.13.4"
 twitch_oauth2 = "0.17.1"
 url = "2.5.8"
 percent-encoding = "2.3.1"
-backend = { version = "0.1.0", path = 'apps/backend' }
-model = { version = "0.1.0", path = 'crates/model' }
-catalog-model = { version = "0.1.0", path = 'crates/catalog-model' }
+model = { path = 'crates/model' }
+catalog-model = { path = 'crates/catalog-model' }
 zip = "3.0.0"
-storage-inmemory = { version = "0.1.0", path = 'crates/storage-inmemory' }
-storage-sqlite = { version = "0.1.0", path = 'crates/storage-sqlite' }
+storage-inmemory = { path = 'crates/storage-inmemory' }
+storage-sqlite = { path = 'crates/storage-sqlite' }
 uuid = "1.24.1"
 strum = "0.28.0"
 axum-extra = "0.12.6"
@@ -74,9 +73,9 @@ time = "0.3.55"
 tokio-util = "0.7.19"
 vk-video-live = { path = 'crates/vk-video-live' }
 tracing-appender = "0.2.5"
-domain = { version = "0.1.0", path = 'crates/domain' }
-api = { version = "0.1.0", path = 'crates/api' }
-composition = { version = "0.1.0", path = 'crates/composition' }
+domain = { path = 'crates/domain' }
+api = { path = 'crates/api' }
+composition = { path = 'crates/composition' }
 http = "1"
 web-push-native = "0.5.0"
 

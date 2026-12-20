@@ -1,3 +1,4 @@
+import packageJson from "./package.json" with { type: "json" };
 import {
 	DEFAULT_HOST_PERMISSION,
 	TWITCH_HOST_PERMISSION,
@@ -6,7 +7,7 @@ import {
 export default {
 	manifest_version: 3,
 	name: "Sapa TV Extension",
-	version: "0.1.0",
+	version: packageJson.version,
 	description: "Twitch chat emotes from the Sapa TV catalog.",
 	permissions: ["storage"],
 	host_permissions: [TWITCH_HOST_PERMISSION, DEFAULT_HOST_PERMISSION],

@@ -10,6 +10,14 @@ on:
         description: 'Base path, e.g. /myapp. Empty for domain root.'
         type: string
         default: ''
+      release:
+        description: 'Component release mode. Use bootstrap once before the first component tag exists.'
+        type: choice
+        options:
+          - none
+          - auto
+          - bootstrap
+        default: none
 
 permissions:
   contents: read
@@ -59,6 +67,14 @@ jobs:
         run: pnpm exec ast-grep test
       - name: Handler length
         run: node tools/check-handler-lines.mjs
+      - name: Catalog contract check
+        run: pnpm --filter @sapa-tv-ru/catalog-contract check
+      - name: Extension check
+        run: pnpm --filter extension check
+      - name: Extension tests
+        run: pnpm --filter extension test
+      - name: Extension build
+        run: pnpm --filter extension build
 
   changes:
     needs: [rust, lints]
@@ -215,3 +231,238 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
           ssh -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "bash -s" < deploy/scripts/deploy-backend.sh
+
+  release-bump:
+    needs: [rust, lints]
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release != 'none')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-bump
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    outputs:
+      backend_tag: ${{ steps.bump.outputs.backend_tag }}
+      backend_version: ${{ steps.bump.outputs.backend_version }}
+      extension_tag: ${{ steps.bump.outputs.extension_tag }}
+      extension_version: ${{ steps.bump.outputs.extension_version }}
+      contract_tag: ${{ steps.bump.outputs.contract_tag }}
+      contract_version: ${{ steps.bump.outputs.contract_version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-edit@0.13.8
+          fallback: cargo-install
+      - uses: cocogitto/cocogitto-action@v4
+        with:
+          command: --version
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Bump versions and push tags
+        id: bump
+        env:
+          RELEASE_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.release || 'auto' }}
+        run: |
+          EXISTING_TAGS=$(git tag --list 'backend-v*' 'extension-v*' 'catalog-contract-v*')
+          if [ "$RELEASE_MODE" = "bootstrap" ]; then
+            if [ -n "$EXISTING_TAGS" ]; then
+              echo "Bootstrap refused: component release tags already exist." >&2
+              printf '%s\n' "$EXISTING_TAGS" >&2
+              exit 1
+            fi
+          elif [ "$RELEASE_MODE" = "auto" ] && [ -z "$EXISTING_TAGS" ]; then
+            echo "::notice::No component release tags exist. Run this workflow manually with release=bootstrap once."
+            exit 0
+          fi
+          set +e
+          BUMP_OUTPUT=$(cog bump --auto 2>&1)
+          BUMP_STATUS=$?
+          set -e
+          printf '%s\n' "$BUMP_OUTPUT"
+          if [ "$BUMP_STATUS" -ne 0 ]; then
+            if printf '%s' "$BUMP_OUTPUT" | grep -Eqi 'no .*commit|nothing to (bump|release)|no package'; then
+              echo "No component changes to release."
+              exit 0
+            fi
+            exit "$BUMP_STATUS"
+          fi
+          mapfile -t NEW_TAGS < <(git tag --points-at HEAD | sort)
+          if [ "${#NEW_TAGS[@]}" -eq 0 ]; then
+            echo "No component tags were created."
+            exit 0
+          fi
+          git push --atomic origin HEAD:main "${NEW_TAGS[@]}"
+          for TAG in "${NEW_TAGS[@]}"; do
+            case "$TAG" in
+              backend-v*)
+                echo "backend_tag=$TAG" >> "$GITHUB_OUTPUT"
+                echo "backend_version=${TAG#backend-v}" >> "$GITHUB_OUTPUT"
+                ;;
+              extension-v*)
+                echo "extension_tag=$TAG" >> "$GITHUB_OUTPUT"
+                echo "extension_version=${TAG#extension-v}" >> "$GITHUB_OUTPUT"
+                ;;
+              catalog-contract-v*)
+                echo "contract_tag=$TAG" >> "$GITHUB_OUTPUT"
+                echo "contract_version=${TAG#catalog-contract-v}" >> "$GITHUB_OUTPUT"
+                ;;
+            esac
+          done
+
+  release-extension:
+    needs: [release-bump]
+    if: needs.release-bump.outputs.extension_tag != ''
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-extension
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-bump.outputs.extension_tag }}
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: pnpm --filter extension exec playwright-core install chromium
+      - name: Build extension
+        run: pnpm --filter extension build
+      - name: Package release
+        env:
+          EXTENSION_CRX_KEY: ${{ secrets.EXTENSION_CRX_KEY }}
+          VERSION: ${{ needs.release-bump.outputs.extension_version }}
+        run: |
+          if [ -z "$EXTENSION_CRX_KEY" ]; then
+            echo "EXTENSION_CRX_KEY secret is required to sign the CRX artifact." >&2
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$EXTENSION_CRX_KEY" > "$RUNNER_TEMP/extension-crx-key.pem"
+          echo "EXTENSION_CRX_KEY_PATH=$RUNNER_TEMP/extension-crx-key.pem" >> "$GITHUB_ENV"
+          pnpm --filter extension exec node scripts/package-release.mjs --version "$VERSION"
+      - name: Create versioned GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-bump.outputs.extension_tag }}
+          VERSION: ${{ needs.release-bump.outputs.extension_version }}
+        run: |
+          node tools/release/changelog-section.mjs apps/extension/CHANGELOG.md "$VERSION" > "$RUNNER_TEMP/extension-release-notes.md"
+          gh release create "$TAG" \
+            "apps/extension/release/extension-${VERSION}.zip" \
+            "apps/extension/release/extension-${VERSION}.crx" \
+            --title "Sapa TV Extension ${VERSION}" \
+            --notes-file "$RUNNER_TEMP/extension-release-notes.md" \
+            --latest=false
+      - name: Move extension-latest tag
+        env:
+          TAG: ${{ needs.release-bump.outputs.extension_tag }}
+        run: |
+          git tag -f extension-latest "$TAG"
+          git push --force origin "refs/tags/extension-latest:refs/tags/extension-latest"
+      - name: Update extension-latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-bump.outputs.extension_tag }}
+          VERSION: ${{ needs.release-bump.outputs.extension_version }}
+        run: |
+          cp "apps/extension/release/extension-${VERSION}.zip" apps/extension/release/extension.zip
+          cp "apps/extension/release/extension-${VERSION}.crx" apps/extension/release/extension.crx
+          if gh release view extension-latest >/dev/null 2>&1; then
+            gh release upload extension-latest apps/extension/release/extension.zip apps/extension/release/extension.crx --clobber
+            gh release edit extension-latest --title "Sapa TV Extension latest" --notes "Tracks the latest extension release. Current release: ${TAG}."
+          else
+            gh release create extension-latest apps/extension/release/extension.zip apps/extension/release/extension.crx --title "Sapa TV Extension latest" --notes "Tracks the latest extension release. Current release: ${TAG}." --latest=false
+          fi
+
+  release-backend:
+    needs: [release-bump]
+    if: needs.release-bump.outputs.backend_tag != ''
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-backend
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-bump.outputs.backend_tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Short commit SHA
+        id: sha
+        run: echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Build & push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/backend/Dockerfile
+          push: true
+          tags: ghcr.io/sapa-tv/backend:${{ needs.release-bump.outputs.backend_tag }}
+          build-args: |
+            GIT_SHA=${{ steps.sha.outputs.short }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-bump.outputs.backend_tag }}
+          VERSION: ${{ needs.release-bump.outputs.backend_version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          node tools/release/changelog-section.mjs apps/backend/CHANGELOG.md "$VERSION" > "$RUNNER_TEMP/backend-release-notes.md"
+          printf '\nContainer image: ghcr.io/sapa-tv/backend:%s@%s\n' "$TAG" "$DIGEST" >> "$RUNNER_TEMP/backend-release-notes.md"
+          gh release create "$TAG" --title "Backend ${VERSION}" --notes-file "$RUNNER_TEMP/backend-release-notes.md" --latest=false
+
+  release-catalog-contract:
+    needs: [release-bump]
+    if: needs.release-bump.outputs.contract_tag != ''
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-catalog-contract
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-bump.outputs.contract_tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-bump.outputs.contract_tag }}
+          VERSION: ${{ needs.release-bump.outputs.contract_version }}
+        run: |
+          node tools/release/changelog-section.mjs packages/catalog-contract/CHANGELOG.md "$VERSION" > "$RUNNER_TEMP/contract-release-notes.md"
+          gh release create "$TAG" --title "Catalog contract ${VERSION}" --notes-file "$RUNNER_TEMP/contract-release-notes.md" --latest=false
