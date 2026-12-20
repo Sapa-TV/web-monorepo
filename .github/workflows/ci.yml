@@ -67,14 +67,23 @@ jobs:
         run: pnpm exec ast-grep test
       - name: Handler length
         run: node tools/check-handler-lines.mjs
-      - name: Catalog contract check
-        run: pnpm --filter @sapa-tv-ru/catalog-contract check
-      - name: Extension check
-        run: pnpm --filter extension check
-      - name: Extension tests
-        run: pnpm --filter extension test
-      - name: Extension build
-        run: pnpm --filter extension build
+      - name: Catalog contract and extension
+        run: pnpm exec turbo run check test build --filter=@sapa-tv-ru/catalog-contract... --filter=extension...
+
+  generated:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Generated artifacts
+        run: pnpm check:generated
 
   changes:
     needs: [rust, lints]
@@ -107,7 +116,7 @@ jobs:
               - '.dockerignore'
 
   deploy-frontend:
-    needs: [changes]
+    needs: [changes, generated]
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     concurrency:
@@ -143,7 +152,7 @@ jobs:
           rsync -e "ssh -p $VPS_PORT" -az --delete apps/frontend/build/ "$VPS_USER@$VPS_HOST:/srv/web-app/www/"
 
   deploy-backend:
-    needs: [changes]
+    needs: [changes, generated]
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     concurrency:
@@ -233,7 +242,7 @@ jobs:
           ssh -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "bash -s" < deploy/scripts/deploy-backend.sh
 
   release-bump:
-    needs: [rust, lints]
+    needs: [rust, lints, generated]
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release != 'none')
     runs-on: ubuntu-latest
     concurrency:

@@ -46,13 +46,15 @@ function optionalString(
 	record: Record<string, unknown>,
 	field: string,
 	context: string,
-): void {
+): string | null {
 	const value = record[field];
-	if (value !== undefined && typeof value !== "string") {
+	if (value === undefined || value === null) return null;
+	if (typeof value !== "string") {
 		throw new CatalogValidationError(
 			`${context}.${field} must be a string when present.`,
 		);
 	}
+	return value;
 }
 
 function requireArchivePath(
@@ -80,7 +82,7 @@ function optionalArchivePath(
 	context: string,
 ): string | null {
 	const value = record[field];
-	if (value === undefined) return null;
+	if (value === undefined || value === null) return null;
 	if (!isSafeArchivePath(value)) {
 		throw new CatalogValidationError(
 			`${context}.${field} must be a relative archive path when present.`,
@@ -138,9 +140,9 @@ function parseEmote(
 		throw new CatalogValidationError(`${context}.animated must be a boolean.`);
 	}
 	requireString(value, "source", context);
-	optionalString(value, "alt", context);
-	optionalString(value, "license", context);
-	optionalString(value, "attribution", context);
+	const alt = optionalString(value, "alt", context);
+	const license = optionalString(value, "license", context);
+	const attribution = optionalString(value, "attribution", context);
 
 	const entry: EmoteEntry = {
 		code,
@@ -149,11 +151,11 @@ function parseEmote(
 		animated: value.animated,
 		source: value.source as string,
 	};
-	if (typeof value.alt === "string") entry.alt = value.alt;
+	if (alt !== null) entry.alt = alt;
 	if (poster !== null) entry.poster = poster;
-	if (typeof value.license === "string") entry.license = value.license;
-	if (typeof value.attribution === "string") {
-		entry.attribution = value.attribution;
+	if (license !== null) entry.license = license;
+	if (attribution !== null) {
+		entry.attribution = attribution;
 	}
 	return entry;
 }

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateApi } from "swagger-typescript-api";
@@ -10,6 +10,7 @@ const transportInput = resolve(
 	"../../generated/catalog.transport.json",
 );
 const output = resolve(packageRoot, "generated");
+const check = process.argv.includes("--check");
 
 const { files } = await generateApi({
 	input,
@@ -67,11 +68,60 @@ export const ARCHIVE_PATH_PATTERN =
 	${JSON.stringify(archivePathPattern)};
 `;
 
-await rm(output, { recursive: true, force: true });
-await mkdir(output, { recursive: true });
-await writeFile(
-	join(output, `${contract.fileName}${contract.fileExtension}`),
-	`// Generated from generated/catalog.openapi.json by swagger-typescript-api. Do not edit.\n\n${contract.fileContent}`,
-);
-await writeFile(join(output, "transport.ts"), transportSource);
-await writeFile(join(output, "runtime.ts"), runtimeSource);
+const contractSource = `// Generated from generated/catalog.openapi.json by swagger-typescript-api. Do not edit.\n\n${contract.fileContent}`;
+const expectedFiles = new Map([
+	[`${contract.fileName}${contract.fileExtension}`, contractSource],
+	["transport.ts", transportSource],
+	["runtime.ts", runtimeSource],
+]);
+
+if (check) {
+	let entries;
+	try {
+		entries = await readdir(output);
+	} catch (error) {
+		if (error?.code === "ENOENT") {
+			throw new Error(
+				`catalog contract generated directory is missing: ${output}`,
+			);
+		}
+		throw error;
+	}
+	const unexpected = entries.filter((name) => !expectedFiles.has(name));
+	const stale = [];
+	for (const [name, content] of expectedFiles) {
+		try {
+			if ((await readFile(join(output, name), "utf8")) !== content) {
+				stale.push(name);
+			}
+		} catch (error) {
+			if (error?.code === "ENOENT") {
+				stale.push(name);
+				continue;
+			}
+			throw error;
+		}
+	}
+	if (stale.length > 0 || unexpected.length > 0) {
+		const details = [];
+		if (stale.length > 0) {
+			details.push(`stale: ${stale.join(", ")}`);
+		}
+		if (unexpected.length > 0) {
+			details.push(`unexpected: ${unexpected.join(", ")}`);
+		}
+		throw new Error(
+			`catalog contract generated files do not match: ${details.join("; ")}`,
+		);
+	}
+	console.log(`catalog contract generated files are up to date: ${output}`);
+} else {
+	await rm(output, { recursive: true, force: true });
+	await mkdir(output, { recursive: true });
+	await writeFile(
+		join(output, `${contract.fileName}${contract.fileExtension}`),
+		contractSource,
+	);
+	await writeFile(join(output, "transport.ts"), transportSource);
+	await writeFile(join(output, "runtime.ts"), runtimeSource);
+}

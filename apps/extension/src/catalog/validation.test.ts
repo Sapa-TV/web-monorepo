@@ -35,6 +35,20 @@ describe("validateManifest", () => {
 		const badAlt = baseManifest();
 		(badAlt.emotes[0] as unknown as Record<string, unknown>).alt = 7;
 		expect(() => validateManifest(badAlt)).toThrow(/alt/);
+
+		const badPoster = baseManifest();
+		(badPoster.emotes[0] as unknown as Record<string, unknown>).poster = 7;
+		expect(() => validateManifest(badPoster)).toThrow(/poster/);
+	});
+
+	it("treats explicit null as an absent nullable optional field", () => {
+		const manifest = baseManifest();
+		const first = manifest.emotes[0] as unknown as Record<string, unknown>;
+		first.alt = null;
+		first.license = null;
+		first.attribution = null;
+		first.poster = null;
+		expect(validateManifest(manifest)).toEqual(baseManifest());
 	});
 
 	it("rejects non-object and missing fields", () => {

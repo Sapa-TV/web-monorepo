@@ -29,6 +29,11 @@ describe("decodeCatalogArchive", () => {
 			"/evil.svg": new Uint8Array([1]),
 		});
 		expect(() => decodeCatalogArchive(absolute)).toThrow(/invalid path/);
+
+		const externalUrl = archiveFor(manifest, {
+			"https://example.com/evil.svg": new Uint8Array([1]),
+		});
+		expect(() => decodeCatalogArchive(externalUrl)).toThrow(/invalid path/);
 	});
 
 	it("rejects missing manifest and missing assets", () => {
@@ -81,5 +86,9 @@ describe("decodeCatalogArchive", () => {
 		expect(() => decodeCatalogArchive(new Uint8Array([1, 2, 3, 4]))).toThrow(
 			/not a valid ZIP/,
 		);
+		expect(() => decodeCatalogArchive(new Uint8Array())).toThrow(
+			/not a valid ZIP/,
+		);
+		expect(() => decodeCatalogArchive(zipEntries({}))).toThrow(/no manifest/);
 	});
 });

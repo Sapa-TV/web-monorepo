@@ -3,7 +3,8 @@
 	"version": "0.1.0",
 	"description": "",
 	"scripts": {
-		"codegen:rest": "swagger-typescript-api generate --path ../../generated/openapi.json --output ./generated --name Api --templates ./templates --modular --clean-output"
+		"build": "node ./scripts/generate.mjs",
+		"check:generated": "node ./scripts/generate.mjs --check"
 	},
 	"keywords": [],
 	"author": "Th0rN13",

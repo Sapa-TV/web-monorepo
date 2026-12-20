@@ -130,6 +130,15 @@ describe("loadCatalog", () => {
 			warn: () => {},
 		});
 		expect(invalid.status).toBe("cached");
+
+		const empty = await loadCatalog({
+			catalogUrl: "https://example.test/archive",
+			fetch: async () => response(200, new Uint8Array()),
+			cache,
+			fetchLocal: async () => null,
+			warn: () => {},
+		});
+		expect(empty.status).toBe("cached");
 	});
 
 	it("falls back through cached, local and unavailable in order", async () => {
@@ -179,6 +188,29 @@ describe("loadCatalog", () => {
 			warn: () => {},
 		});
 		expect(brokenLocal.status).toBe("unavailable");
+	});
+
+	it("falls back through local and unavailable on an empty 200 response", async () => {
+		const localArchive = archiveFor(baseManifest());
+		const emptyFetch: CatalogFetch = async () =>
+			response(200, new Uint8Array());
+		const local = await loadCatalog({
+			catalogUrl: "https://example.test/archive",
+			fetch: emptyFetch,
+			cache: new MemoryCache(),
+			fetchLocal: async () => localArchive,
+			warn: () => {},
+		});
+		expect(local.status).toBe("local");
+
+		const unavailable = await loadCatalog({
+			catalogUrl: "https://example.test/archive",
+			fetch: emptyFetch,
+			cache: new MemoryCache(),
+			fetchLocal: async () => null,
+			warn: () => {},
+		});
+		expect(unavailable.status).toBe("unavailable");
 	});
 
 	it("uses the override URL and falls back when the remote times out", async () => {

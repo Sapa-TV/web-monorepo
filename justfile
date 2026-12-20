@@ -44,7 +44,7 @@ gen path='generated/openapi.json':
 # Generate catalog contract spec and TS types
 gen-catalog path='generated/catalog.openapi.json':
     cargo run -p gen-catalog-contract -- {{path}}
-    pnpm --filter @sapa-tv-ru/catalog-contract codegen:catalog
+    pnpm --filter @sapa-tv-ru/catalog-contract build
 
 # Regenerate sqlx offline metadata (.sqlx): run after query or migration changes, then commit .sqlx
 sqlx-prepare:
@@ -57,7 +57,7 @@ google-key path='secrets/google-sa.json':
 # Generate OpenAPI spec + TS REST client for @sapa-tv-ru/api-client
 gen-client:
     just gen
-    pnpm --dir packages/api-client exec swagger-typescript-api generate --path ../../generated/openapi.json --output ./generated --name Api --templates ./templates --modular --clean-output
+    pnpm --filter @sapa-tv-ru/api-client build
 
 # Custom ast-grep lints, only own code, all targets
 lint:
@@ -97,6 +97,7 @@ check: check-layers lint lint-test lint-handlers
     cargo clippy --workspace --all-targets
     cargo test --doc -p domain
     cargo nextest run --workspace
+    pnpm check:generated
 
 # Clippy against Linux targets in Docker; Windows skips cfg(unix) code, CI does not
 clippy-linux:

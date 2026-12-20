@@ -6,7 +6,8 @@
 		"dev": "cargo run -p gen-openapi -- generated/openapi.json && dotenv -e .env.dev -- concurrently -k -n backend,frontend \"cargo run -p backend\" \"pnpm --filter frontend dev\"",
 		"dev:debug": "cargo run -p gen-openapi -- generated/openapi.json && dotenv -e .env.debug -e .env.dev -- concurrently -k -n backend,frontend \"cargo run -p backend\" \"pnpm --filter frontend dev\"",
 		"format": "prettier --write . --log-level warn && cargo fmt",
-		"format:check": "prettier --check . && cargo fmt --check"
+		"format:check": "prettier --check . && cargo fmt --check",
+		"check:generated": "cargo run -p gen-openapi -- --check generated/openapi.json && cargo run -p gen-catalog-contract -- --check generated/catalog.openapi.json && pnpm exec turbo run check:generated --filter=@sapa-tv-ru/catalog-contract --filter=@sapa-tv-ru/api-client"
 	},
 	"keywords": [],
 	"author": "Th0rN13",

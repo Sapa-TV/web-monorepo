@@ -62,9 +62,10 @@ describe("fetchRemoteArchive", () => {
 		expect(seenUrl).toBe("https://sapa-tv.ru/api/catalog/archive");
 		expect(seenInit?.credentials).toBe("omit");
 		expect(seenInit?.headers).toEqual({ "If-None-Match": '"abc"' });
-		expect(remote.notModified).toBe(false);
+		expect(remote.kind).toBe("modified");
+		if (remote.kind !== "modified") return;
 		expect(remote.etag).toBe('"next"');
-		expect(Array.from(remote.archive ?? [])).toEqual([7, 8]);
+		expect(Array.from(remote.archive)).toEqual([7, 8]);
 	});
 
 	it("accepts media type parameters", async () => {
@@ -76,7 +77,9 @@ describe("fetchRemoteArchive", () => {
 					"content-type": `${CATALOG_TRANSPORT.mediaType}; charset=binary`,
 				}),
 		});
-		expect(Array.from(remote.archive ?? [])).toEqual([1]);
+		expect(remote.kind).toBe("modified");
+		if (remote.kind !== "modified") return;
+		expect(Array.from(remote.archive)).toEqual([1]);
 	});
 
 	it("handles 304 without a body", async () => {
@@ -91,9 +94,8 @@ describe("fetchRemoteArchive", () => {
 		});
 		expect(seenInit?.headers).toEqual({ "If-None-Match": '"abc"' });
 		expect(remote).toEqual({
-			archive: null,
+			kind: "not-modified",
 			etag: '"abc"',
-			notModified: true,
 		});
 	});
 

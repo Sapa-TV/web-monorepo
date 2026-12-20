@@ -7,8 +7,9 @@
 	"license": "MIT",
 	"type": "module",
 	"scripts": {
-		"codegen:catalog": "node ./scripts/generate.mjs",
-		"check": "tsc --noEmit"
+		"build": "node ./scripts/generate.mjs",
+		"check": "tsc --noEmit",
+		"check:generated": "node ./scripts/generate.mjs --check"
 	},
 	"devDependencies": {
 		"swagger-typescript-api": "^13.12.6",

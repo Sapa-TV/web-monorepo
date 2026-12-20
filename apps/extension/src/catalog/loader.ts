@@ -58,7 +58,7 @@ export async function loadCatalog(
 			etag: cached?.etag ?? null,
 			timeoutMs: dependencies.timeoutMs ?? CATALOG_TIMEOUT_MS,
 		});
-		if (remote.notModified) {
+		if (remote.kind === "not-modified") {
 			if (cached === null) {
 				throw new Error(
 					"Catalog server returned 304 without a cached archive.",
@@ -72,9 +72,6 @@ export async function loadCatalog(
 				archive: cached.archive,
 				etag: cached.etag ?? remote.etag,
 			};
-		}
-		if (remote.archive === null) {
-			throw new Error("Catalog response had no archive body.");
 		}
 		const decoded = decodeCatalogArchive(remote.archive);
 		try {

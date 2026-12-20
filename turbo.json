@@ -1,32 +1,38 @@
 {
 	"$schema": "https://v2-10-9.turborepo.dev/schema.json",
 	"tasks": {
-		"codegen:rest": {
-			"inputs": ["../../generated/openapi.json", "templates/**/*", "src/**/*"],
-			"outputs": ["generated/**/*"]
+		"build": {
+			"dependsOn": ["^build"],
+			"outputs": [".svelte-kit/**", "build/**", "dist/**"]
 		},
-		"codegen:ws": {
-			"inputs": ["apps/server/src/**/*"],
-			"outputs": ["packages/ws-client/src/generated/**/*"]
-		},
-		"codegen:catalog": {
+		"@sapa-tv-ru/catalog-contract#build": {
+			"dependsOn": ["^build"],
 			"inputs": [
+				"$TURBO_DEFAULT$",
 				"../../generated/catalog.openapi.json",
 				"../../generated/catalog.transport.json",
 				"scripts/**/*"
 			],
 			"outputs": ["generated/**/*"]
 		},
-		"codegen": {
-			"dependsOn": ["codegen:rest", "codegen:ws", "codegen:catalog"]
-		},
-		"build": {
-			"dependsOn": ["^build", "codegen"],
-			"outputs": [".svelte-kit/**", "build/**", "dist/**"]
+		"@sapa-tv-ru/api-client#build": {
+			"dependsOn": ["^build"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"../../generated/openapi.json",
+				"templates/**/*"
+			],
+			"outputs": ["generated/**/*"]
 		},
 		"check": {
-			"dependsOn": ["codegen"],
+			"dependsOn": ["^build"],
 			"outputs": [".svelte-kit/**"]
+		},
+		"@sapa-tv-ru/catalog-contract#check": {
+			"dependsOn": ["^build", "build"]
+		},
+		"check:generated": {
+			"cache": false
 		},
 		"lint": {
 			"dependsOn": ["^lint", "build"],

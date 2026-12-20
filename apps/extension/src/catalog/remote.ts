@@ -24,11 +24,16 @@ export interface RemoteArchiveOptions {
 	timeoutMs?: number;
 }
 
-export interface RemoteArchive {
-	archive: Uint8Array | null;
-	etag: string | null;
-	notModified: boolean;
-}
+export type RemoteArchive =
+	| {
+			kind: "modified";
+			archive: Uint8Array;
+			etag: string | null;
+	  }
+	| {
+			kind: "not-modified";
+			etag: string | null;
+	  };
 
 export async function fetchRemoteArchive(
 	options: RemoteArchiveOptions,
@@ -74,9 +79,8 @@ export async function fetchRemoteArchive(
 		}
 		if (response.status === 304) {
 			return {
-				archive: null,
+				kind: "not-modified",
 				etag: response.headers.get("etag") ?? options.etag,
-				notModified: true,
 			};
 		}
 		const mediaType =
@@ -92,9 +96,9 @@ export async function fetchRemoteArchive(
 		}
 		const archive = new Uint8Array(await response.arrayBuffer());
 		return {
+			kind: "modified",
 			archive,
 			etag: response.headers.get("etag"),
-			notModified: false,
 		};
 	} catch (error) {
 		if (controller.signal.aborted) {
