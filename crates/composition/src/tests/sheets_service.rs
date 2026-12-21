@@ -1,8 +1,12 @@
 use chrono::NaiveDate;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use chrono::Utc;
+use domain::sheets::client::{SheetRangeValues, SheetsClient};
+use tokio::sync::Barrier;
+use tokio::time::timeout;
 
 use crate::config::static_config::StaticConfig;
 use crate::config::store::ConfigStore;
@@ -193,4 +197,159 @@ async fn import_without_client_is_not_configured() {
     let svc = test_service();
     let err = svc.import("whatever").await.unwrap_err();
     assert!(matches!(err, SheetsError::NotConfigured));
+}
+
+#[derive(Default)]
+struct FakeSheetsState {
+    range_calls: Mutex<Vec<Vec<String>>>,
+    events: Mutex<Vec<String>>,
+    barrier: Option<Arc<Barrier>>,
+    fail_clear: Option<&'static str>,
+}
+
+struct FakeSheetsClient {
+    state: Arc<FakeSheetsState>,
+}
+
+impl SheetsClient for FakeSheetsClient {
+    async fn get_ranges(
+        &self,
+        _spreadsheet_id: &str,
+        ranges: &[&str],
+    ) -> Result<Vec<SheetRangeValues>, SheetsError> {
+        self.state
+            .range_calls
+            .lock()
+            .unwrap()
+            .push(ranges.iter().map(|r| (*r).to_string()).collect());
+        Ok(ranges
+            .iter()
+            .rev()
+            .map(|range| SheetRangeValues::new((*range).to_string(), Vec::new()))
+            .collect())
+    }
+
+    async fn clear_values(&self, _spreadsheet_id: &str, range: &str) -> Result<(), SheetsError> {
+        if let Some(barrier) = &self.state.barrier {
+            barrier.wait().await;
+        }
+        self.state
+            .events
+            .lock()
+            .unwrap()
+            .push(format!("clear:{range}"));
+        if self.state.fail_clear == Some(range) {
+            return Err(SheetsError::Api("clear failed".to_string()));
+        }
+        Ok(())
+    }
+
+    async fn update_values(
+        &self,
+        _spreadsheet_id: &str,
+        range: &str,
+        _values: Vec<Vec<String>>,
+    ) -> Result<(), SheetsError> {
+        self.state
+            .events
+            .lock()
+            .unwrap()
+            .push(format!("update:{range}"));
+        Ok(())
+    }
+}
+
+fn fake_service(
+    state: Arc<FakeSheetsState>,
+) -> SheetsService<
+    FakeSheetsClient,
+    InMemoryGameOrderRepository,
+    InMemoryMovieOrderRepository,
+    InMemoryVipRecordRepository,
+    ConfigStore<InMemoryConfigRepository>,
+> {
+    let config = Arc::new(ConfigStore::new(
+        Arc::new(StaticConfig::test_config()),
+        RuntimeConfig::test_runtime("test-key"),
+        Arc::new(InMemoryConfigRepository::new()),
+    ));
+    SheetsService::new(
+        Some(FakeSheetsClient { state }),
+        Arc::new(GameOrderService::new(InMemoryGameOrderRepository::new())),
+        Arc::new(MovieOrderService::new(InMemoryMovieOrderRepository::new())),
+        Arc::new(VipService::new(InMemoryVipRecordRepository::new())),
+        config,
+    )
+}
+
+#[tokio::test]
+async fn import_reads_all_ranges_in_one_batch_request() {
+    let state = Arc::new(FakeSheetsState::default());
+    let svc = fake_service(Arc::clone(&state));
+
+    let report = svc.import("sheet-1").await.unwrap();
+
+    assert_eq!(report.spreadsheet_id, "sheet-1");
+    let calls = state.range_calls.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].len(), 3);
+}
+
+#[tokio::test]
+async fn sync_runs_sheets_concurrently_and_clears_before_updating_each() {
+    let state = Arc::new(FakeSheetsState {
+        barrier: Some(Arc::new(Barrier::new(3))),
+        ..FakeSheetsState::default()
+    });
+    let svc = fake_service(Arc::clone(&state));
+    svc.import("sheet-1").await.unwrap();
+    state.events.lock().unwrap().clear();
+
+    let report = timeout(Duration::from_secs(2), svc.sync())
+        .await
+        .expect("sync must not wait for sheets sequentially")
+        .unwrap();
+
+    assert_eq!(report.games, 0);
+    let events = state.events.lock().unwrap();
+    for range in [
+        "'Игры'!A1:H2000",
+        "'Фильмы'!A1:G2000",
+        "'VIP\\Unvip'!A1:G2000",
+    ] {
+        let clear = events
+            .iter()
+            .position(|event| event == &format!("clear:{range}"))
+            .unwrap();
+        let update = events
+            .iter()
+            .position(|event| event == &format!("update:{range}"))
+            .unwrap();
+        assert!(
+            clear < update,
+            "clear must finish before update for {range}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn sync_finishes_healthy_sheets_when_one_sheet_fails() {
+    let state = Arc::new(FakeSheetsState {
+        fail_clear: Some("'Игры'!A1:H2000"),
+        ..FakeSheetsState::default()
+    });
+    let svc = fake_service(Arc::clone(&state));
+    svc.import("sheet-1").await.unwrap();
+    state.events.lock().unwrap().clear();
+
+    let error = timeout(Duration::from_secs(2), svc.sync())
+        .await
+        .expect("sync must drain other sheets after an error")
+        .unwrap_err();
+
+    assert!(matches!(error, SheetsError::Api(message) if message == "clear failed"));
+    let events = state.events.lock().unwrap();
+    assert!(events.iter().any(|e| e == "update:'Фильмы'!A1:G2000"));
+    assert!(events.iter().any(|e| e == "update:'VIP\\Unvip'!A1:G2000"));
+    assert!(!events.iter().any(|e| e == "update:'Игры'!A1:H2000"));
 }

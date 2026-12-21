@@ -54,11 +54,15 @@ where
         sink: EventSink,
         shutdown: &CancellationToken,
     ) -> Result<(), PlatformError> {
-        let channel_url = self.auth.channel_url().await?;
-        let bearer = self.auth.bearer().await?;
-        let channel = api::channel(self.auth.transport(), &bearer, &channel_url)
-            .await
-            .map_err(|e| PlatformError::VkApi(e.to_string()))?;
+        let auth =
+            self.auth.authorized().await?.ok_or_else(|| {
+                PlatformError::Auth("vk credentials are not configured".to_string())
+            })?;
+        let (channel, ws_token) = tokio::try_join!(
+            api::channel(self.auth.transport(), &auth.bearer, &auth.channel_url),
+            api::ws_token(self.auth.transport(), &auth.bearer),
+        )
+        .map_err(|e| PlatformError::VkApi(e.to_string()))?;
         self.apply_stream_info(&channel.data.stream);
         let ws_channels = channel.data.channel.web_socket_channels;
         let channels = [
@@ -78,15 +82,13 @@ where
                 "no ws channels in channel info".to_string(),
             ));
         }
-        let ws_token = api::ws_token(self.auth.transport(), &bearer)
-            .await
-            .map_err(|e| PlatformError::VkApi(e.to_string()))?;
 
         let mut pubsub = PubSub::connect(PUBSUB_URL, &ws_token)
             .await
             .map_err(map_ws)?;
-        for channel in &channels {
-            match pubsub.subscribe(channel).await {
+        let results = pubsub.subscribe_many(&channels).await.map_err(map_ws)?;
+        for (channel, result) in channels.iter().zip(results) {
+            match result {
                 Ok(()) => tracing::info!("vk video live subscribed to {channel}"),
                 Err(e) => tracing::warn!("vk video live subscribe to {channel} rejected: {e}"),
             }

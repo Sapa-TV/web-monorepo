@@ -8,6 +8,7 @@ use composition::config::vk_video_live::VkVideoLiveConfig;
 use composition::ingress::PlatformService;
 use composition::ingress::platform::EventSink;
 use composition::ingress::twitch::TwitchPlatformService;
+use composition::ingress::twitch_auth::TwitchAuthService;
 use composition::ingress::vk_video_live::VkVideoLivePlatformService;
 use composition::ingress::vk_video_live_auth::VkVideoLiveAuthService;
 use composition::platform::{PlatformCredentialService, PlatformId};
@@ -15,6 +16,9 @@ use composition::state::AppConfigStore;
 use composition::stream::StreamStatus;
 use domain::error::ingress::PlatformError;
 use storage_sqlite::platform_credential::SqlitePlatformCredentialRepository;
+
+type TwitchAuth = Arc<TwitchAuthService<SqlitePlatformCredentialRepository>>;
+type VkAuth = Arc<VkVideoLiveAuthService<SqlitePlatformCredentialRepository>>;
 
 pub fn log_platform_config(config: &AppConfigStore) {
     match config.twitch() {
@@ -74,13 +78,15 @@ impl<F> IngressSpawner for F where
 pub fn ingress_factory(
     twitch_config: Option<Arc<TwitchConfig>>,
     vk_config: Option<Arc<VkVideoLiveConfig>>,
+    twitch_auth: Option<TwitchAuth>,
+    vk_auth: Option<VkAuth>,
     stream_status: Arc<StreamStatus>,
 ) -> (&'static [PlatformId], Box<dyn IngressSpawner>) {
     let mut platform_ids = Vec::new();
-    if twitch_config.is_some() {
+    if twitch_config.is_some() && twitch_auth.is_some() {
         platform_ids.push(PlatformId::TWITCH);
     }
-    if vk_config.is_some() {
+    if vk_config.is_some() && vk_auth.is_some() {
         platform_ids.push(PlatformId::VK_VIDEO_LIVE);
     }
     let platforms: &'static [PlatformId] = Box::leak(platform_ids.into_boxed_slice());
@@ -92,12 +98,13 @@ pub fn ingress_factory(
               token: CancellationToken|
               -> Option<JoinHandle<()>> {
             match platform {
-                PlatformId::TWITCH => match &twitch_config {
-                    Some(config) => {
+                PlatformId::TWITCH => match (&twitch_config, &twitch_auth) {
+                    (Some(config), Some(auth)) => {
                         let config = Arc::clone(config);
+                        let auth = Arc::clone(auth);
                         Some(tokio::spawn(async move {
                             let credential_service = Arc::clone(&credentials);
-                            let service = TwitchPlatformService::new(config, credentials);
+                            let service = TwitchPlatformService::with_auth(config, auth);
                             if let Err(e) = service.run(sink, token).await {
                                 if matches!(e, PlatformError::Auth(_))
                                     && let Err(clear) =
@@ -115,15 +122,14 @@ pub fn ingress_factory(
                             }
                         }))
                     }
-                    None => None,
+                    _ => None,
                 },
-                PlatformId::VK_VIDEO_LIVE => match &vk_config {
-                    Some(config) => {
-                        let config = Arc::clone(config);
+                PlatformId::VK_VIDEO_LIVE => match (&vk_config, &vk_auth) {
+                    (Some(_config), Some(auth)) => {
+                        let auth = Arc::clone(auth);
                         let stream_status = Arc::clone(&stream_status);
                         Some(tokio::spawn(async move {
                             let credential_service = Arc::clone(&credentials);
-                            let auth = Arc::new(VkVideoLiveAuthService::new(config, credentials));
                             let service = VkVideoLivePlatformService::new(auth, stream_status);
                             if let Err(e) = service.run(sink, token).await {
                                 if matches!(e, PlatformError::Auth(_))
@@ -142,7 +148,7 @@ pub fn ingress_factory(
                             }
                         }))
                     }
-                    None => None,
+                    _ => None,
                 },
                 _ => None,
             }

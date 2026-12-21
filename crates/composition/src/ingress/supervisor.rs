@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
@@ -11,6 +12,12 @@ use crate::platform::PlatformCredentialService;
 use model::platform::{PlatformCredentialRepository, PlatformId};
 
 const INGRESS_STOP_GRACE: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy)]
+enum SpawnReason {
+    Started,
+    Restarted,
+}
 
 struct RunningIngress {
     join: JoinHandle<()>,
@@ -82,9 +89,11 @@ where
             self.reconcile(&spawn, &shutdown, &mut running).await;
         }
 
-        for (platform, ingress) in running {
+        join_all(running.into_iter().map(|(platform, ingress)| async move {
             stop_ingress(platform, ingress, INGRESS_STOP_GRACE).await;
-        }
+            tracing::info!(?platform, "ingress supervisor: stopped");
+        }))
+        .await;
     }
 
     async fn reconcile<F>(
@@ -102,52 +111,73 @@ where
             + Send
             + Sync,
     {
-        for &platform in self.platforms {
-            let configured = self
-                .credentials
-                .load_credential(platform)
-                .await
-                .ok()
-                .flatten()
-                .is_some();
-            let is_running = running.contains_key(&platform);
-            match (configured, is_running) {
-                (false, false) => {}
-                (false, true) => {
-                    let ingress = running.remove(&platform).expect("running platform");
-                    stop_ingress(platform, ingress, INGRESS_STOP_GRACE).await;
-                    tracing::info!(?platform, "ingress supervisor: stopped");
+        let loaded = join_all(self.platforms.iter().map(|&platform| async move {
+            let result = self.credentials.load_credential(platform).await;
+            (platform, result)
+        }))
+        .await;
+
+        let mut to_stop = Vec::new();
+        let mut to_start = Vec::new();
+        for (platform, result) in loaded {
+            let configured = match result {
+                Ok(Some(credential)) if !credential.is_empty() => Some(true),
+                Ok(_) => Some(false),
+                Err(error) => {
+                    tracing::warn!(
+                        ?platform,
+                        %error,
+                        "ingress supervisor: credential load failed; keeping current state"
+                    );
+                    None
                 }
-                (true, false) => {
-                    let token = shutdown.child_token();
-                    if let Some(join) = spawn(
-                        platform,
-                        Arc::clone(&self.credentials),
-                        self.sink.clone(),
-                        token.clone(),
-                    ) {
-                        running.insert(platform, RunningIngress { join, token });
+            };
+            let Some(configured) = configured else {
+                continue;
+            };
+            let running = running.remove(&platform);
+            if let Some(ingress) = running {
+                to_stop.push((platform, ingress));
+                if configured {
+                    to_start.push((platform, SpawnReason::Restarted));
+                }
+            } else if configured {
+                to_start.push((platform, SpawnReason::Started));
+            }
+        }
+
+        join_all(to_stop.into_iter().map(|(platform, ingress)| async move {
+            stop_ingress(platform, ingress, INGRESS_STOP_GRACE).await;
+            tracing::info!(?platform, "ingress supervisor: stopped");
+        }))
+        .await;
+
+        for (platform, reason) in to_start {
+            let token = shutdown.child_token();
+            if let Some(join) = spawn(
+                platform,
+                Arc::clone(&self.credentials),
+                self.sink.clone(),
+                token.clone(),
+            ) {
+                running.insert(platform, RunningIngress { join, token });
+                match reason {
+                    SpawnReason::Started => {
                         tracing::info!(?platform, "ingress supervisor: started");
-                    } else {
+                    }
+                    SpawnReason::Restarted => {
+                        tracing::info!(?platform, "ingress supervisor: restarted");
+                    }
+                }
+            } else {
+                match reason {
+                    SpawnReason::Started => {
                         tracing::warn!(
                             ?platform,
                             "ingress supervisor: no factory for configured platform"
                         );
                     }
-                }
-                (true, true) => {
-                    let ingress = running.remove(&platform).expect("running platform");
-                    stop_ingress(platform, ingress, INGRESS_STOP_GRACE).await;
-                    let token = shutdown.child_token();
-                    if let Some(join) = spawn(
-                        platform,
-                        Arc::clone(&self.credentials),
-                        self.sink.clone(),
-                        token.clone(),
-                    ) {
-                        running.insert(platform, RunningIngress { join, token });
-                        tracing::info!(?platform, "ingress supervisor: restarted");
-                    } else {
+                    SpawnReason::Restarted => {
                         tracing::warn!(
                             ?platform,
                             "ingress supervisor: factory no longer returns an ingress"

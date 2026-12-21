@@ -1,9 +1,14 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use tokio::sync::{broadcast, mpsc};
+use tokio::time::timeout;
 
 use crate::actions::service::ActionService;
-use model::actions::action::ActionKind;
+use model::actions::action::{Action, ActionKind};
+use model::actions::repository::ActionRepository;
+use model::error::RepositoryError;
 use model::event::{PlatformEvent, RuleTrigger};
 use model::platform::PlatformId;
 use model::rules::rule::{RuleConditions, RuleId};
@@ -240,6 +245,89 @@ async fn engine_reloads_after_action_deleted() {
 
     btx.send(chat_event("1", "!spin")).unwrap();
     assert!(rx.try_recv().is_err(), "deleted action must not fire");
+
+    drop(btx);
+    handle.await.unwrap();
+}
+
+struct LookupGatedActions {
+    inner: Arc<InMemoryActionRepository>,
+    allow_lookup: Arc<AtomicBool>,
+}
+
+impl ActionRepository for LookupGatedActions {
+    async fn create(
+        &self,
+        name: &str,
+        kind: ActionKind,
+        enabled: bool,
+    ) -> Result<Action, RepositoryError> {
+        self.inner.create(name, kind, enabled).await
+    }
+
+    async fn get_by_id(&self, id: ActionId) -> Result<Option<Action>, RepositoryError> {
+        if !self.allow_lookup.load(Ordering::SeqCst) {
+            return Err(RepositoryError::Database(
+                "per-action lookup is disabled".to_string(),
+            ));
+        }
+        self.inner.get_by_id(id).await
+    }
+
+    async fn list(&self) -> Result<Vec<Action>, RepositoryError> {
+        self.inner.list().await
+    }
+
+    async fn update(&self, action: Action) -> Result<Option<Action>, RepositoryError> {
+        self.inner.update(action).await
+    }
+
+    async fn delete(&self, id: ActionId) -> Result<bool, RepositoryError> {
+        self.inner.delete(id).await
+    }
+}
+
+#[tokio::test]
+async fn reload_loads_actions_once_instead_of_looking_up_each_rule() {
+    let allow_lookup = Arc::new(AtomicBool::new(true));
+    let actions_repo = Arc::new(LookupGatedActions {
+        inner: Arc::new(InMemoryActionRepository::new()),
+        allow_lookup: Arc::clone(&allow_lookup),
+    });
+    let actions = Arc::new(ActionService::new(Arc::clone(&actions_repo)));
+    let rules = Arc::new(
+        RuleService::<InMemoryRuleRepository, LookupGatedActions>::new(
+            Arc::new(InMemoryRuleRepository::new()),
+            Arc::clone(&actions),
+        ),
+    );
+    let action_id = actions
+        .create("reply", ActionKind::NoAction, true)
+        .await
+        .unwrap()
+        .id;
+    rules
+        .create(
+            "spin",
+            true,
+            RuleTrigger::ChatMessage,
+            chat_conditions(),
+            action_id,
+        )
+        .await
+        .unwrap();
+
+    allow_lookup.store(false, Ordering::SeqCst);
+    let engine = RuleEngine::new(Arc::clone(&rules), Arc::clone(&actions));
+    let (tx, mut rx) = mpsc::channel(1);
+    let (btx, brx) = broadcast::channel(1);
+    let handle = tokio::spawn(async move { engine.run(brx, tx).await });
+
+    btx.send(chat_event("1", "!spin")).unwrap();
+    timeout(Duration::from_secs(1), rx.recv())
+        .await
+        .expect("engine must process event after batch action load")
+        .expect("action event must be sent");
 
     drop(btx);
     handle.await.unwrap();

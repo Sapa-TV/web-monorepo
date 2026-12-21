@@ -1,10 +1,14 @@
 use std::sync::Arc;
 
+use futures_util::StreamExt;
+use futures_util::stream;
 use model::push::repository::PushSubscriptionRepository;
 use model::push::{NewPushSubscription, PushSubscription};
 use model::user::UserId;
 
 use crate::error::PushServiceError;
+
+const PUSH_BROADCAST_CONCURRENCY: usize = 16;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[non_exhaustive]
@@ -113,29 +117,68 @@ where
 
     pub async fn broadcast(&self, payload: &PushPayload) -> Result<usize, PushServiceError> {
         let subscriptions = self.repo.list_all().await?;
+        let results = stream::iter(subscriptions)
+            .map(|subscription| async move {
+                let outcome = self.sender.send(&subscription, payload).await;
+                let (delivered, persistence) = match outcome {
+                    Ok(PushOutcome::Delivered) => (
+                        true,
+                        self.repo
+                            .record_delivery(subscription.id)
+                            .await
+                            .map_err(PushServiceError::from),
+                    ),
+                    Ok(PushOutcome::Gone) => (
+                        false,
+                        self.repo
+                            .delete(subscription.id)
+                            .await
+                            .map(|_| ())
+                            .map_err(PushServiceError::from),
+                    ),
+                    Ok(PushOutcome::Retry) => (
+                        false,
+                        self.repo
+                            .record_failure(subscription.id)
+                            .await
+                            .map_err(PushServiceError::from),
+                    ),
+                    Err(error) => {
+                        tracing::warn!(
+                            subscription_id = subscription.id.get(),
+                            "push send failed: {error}"
+                        );
+                        (
+                            false,
+                            self.repo
+                                .record_failure(subscription.id)
+                                .await
+                                .map_err(PushServiceError::from),
+                        )
+                    }
+                };
+                (delivered, persistence)
+            })
+            .buffer_unordered(PUSH_BROADCAST_CONCURRENCY)
+            .collect::<Vec<_>>()
+            .await;
+
         let mut delivered = 0;
-        for subscription in subscriptions {
-            match self.sender.send(&subscription, payload).await {
-                Ok(PushOutcome::Delivered) => {
-                    delivered += 1;
-                    self.repo.record_delivery(subscription.id).await.ok();
-                }
-                Ok(PushOutcome::Gone) => {
-                    self.repo.delete(subscription.id).await.ok();
-                }
-                Ok(PushOutcome::Retry) => {
-                    self.repo.record_failure(subscription.id).await.ok();
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        subscription_id = subscription.id.get(),
-                        "push send failed: {error}"
-                    );
-                    self.repo.record_failure(subscription.id).await.ok();
+        let mut first_error = None;
+        for (was_delivered, persistence) in results {
+            delivered += usize::from(was_delivered);
+            if let Err(error) = persistence {
+                if first_error.is_none() {
+                    first_error = Some(error);
+                } else {
+                    tracing::warn!(%error, "additional push persistence failed");
                 }
             }
         }
-        Ok(delivered)
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(delivered),
+        }
     }
 }
 

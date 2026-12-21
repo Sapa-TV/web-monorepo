@@ -1,5 +1,8 @@
 use std::sync::{Arc, Mutex};
 
+use tokio::sync::Notify;
+use tokio::task::yield_now;
+
 use crate::config::vk_video_live::VkVideoLiveConfig;
 use crate::platform::PlatformCredentialService;
 use storage_inmemory::inmemory_platform_credential::InMemoryPlatformCredentialRepository;
@@ -17,6 +20,7 @@ struct FakeCall {
 struct FakeTransport {
     responses: Mutex<Vec<Result<String, VkError>>>,
     calls: Arc<Mutex<Vec<FakeCall>>>,
+    post_gate: Option<(Arc<Notify>, Arc<Notify>)>,
 }
 
 impl FakeTransport {
@@ -24,6 +28,19 @@ impl FakeTransport {
         Self {
             responses: Mutex::new(responses),
             calls: Arc::new(Mutex::new(Vec::new())),
+            post_gate: None,
+        }
+    }
+
+    fn with_post_gate(
+        responses: Vec<Result<String, VkError>>,
+        entered: Arc<Notify>,
+        release: Arc<Notify>,
+    ) -> Self {
+        Self {
+            responses: Mutex::new(responses),
+            calls: Arc::new(Mutex::new(Vec::new())),
+            post_gate: Some((entered, release)),
         }
     }
 
@@ -44,6 +61,10 @@ impl Transport for FakeTransport {
             auth: basic_auth.to_string(),
             body: Some(encoded_body.to_string()),
         });
+        if let Some((entered, release)) = &self.post_gate {
+            entered.notify_one();
+            release.notified().await;
+        }
         self.responses.lock().unwrap().remove(0)
     }
 
@@ -122,7 +143,9 @@ async fn access_token_returns_fresh_token_without_network() {
     creds.expires_at = Utc::now().timestamp() + 3600;
     service.save(&creds).await.unwrap();
 
-    assert_eq!(service.access_token().await.unwrap(), "at1");
+    let auth = service.authorized().await.unwrap().expect("authorized");
+    assert_eq!(auth.bearer, "Bearer at1");
+    assert_eq!(auth.channel_url, "test_channel");
     assert!(service.transport.calls().is_empty());
 }
 
@@ -147,7 +170,8 @@ async fn access_token_refreshes_expired_and_rotates_silently() {
     let mut lifecycle = credentials.subscribe_lifecycle();
     let before = *lifecycle.borrow_and_update();
 
-    assert_eq!(service.access_token().await.unwrap(), "at2");
+    let auth = service.authorized().await.unwrap().expect("authorized");
+    assert_eq!(auth.bearer, "Bearer at2");
 
     let stored = service.load().await.unwrap().unwrap();
     assert_eq!(stored.refresh_token, "rt2");
@@ -171,13 +195,62 @@ async fn access_token_refreshes_expired_and_rotates_silently() {
 }
 
 #[tokio::test]
-async fn access_token_without_creds_is_auth_error() {
+async fn concurrent_expired_authorized_refreshes_once() {
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let transport = FakeTransport::with_post_gate(
+        vec![Ok(
+            r#"{"access_token":"at2","refresh_token":"rt2","expires_in":7200,"token_type":"Bearer"}"#
+                .to_string(),
+        )],
+        Arc::clone(&entered),
+        Arc::clone(&release),
+    );
+    let credentials = credentials();
+    let service = Arc::new(VkVideoLiveAuthService::with_transport(
+        config(),
+        Arc::clone(&credentials),
+        transport,
+    ));
+    let mut creds = VkCreds::from_token(
+        serde_json::from_str::<TokenResponse>(TOKEN_JSON).unwrap(),
+        1,
+        "nick",
+        4242,
+        "test_channel",
+    );
+    creds.expires_at = Utc::now().timestamp() - 10;
+    service.save(&creds).await.unwrap();
+
+    let first = {
+        let service = Arc::clone(&service);
+        tokio::spawn(async move { service.authorized().await })
+    };
+    entered.notified().await;
+    let second = {
+        let service = Arc::clone(&service);
+        tokio::spawn(async move { service.authorized().await })
+    };
+    yield_now().await;
+    assert_eq!(service.transport.calls().len(), 1);
+    release.notify_waiters();
+
+    let first = first.await.unwrap().unwrap().expect("authorized");
+    let second = second.await.unwrap().unwrap().expect("authorized");
+    assert_eq!(first.bearer, "Bearer at2");
+    assert_eq!(second.bearer, "Bearer at2");
+    assert_eq!(first.channel_url, "test_channel");
+    assert_eq!(second.channel_url, "test_channel");
+    assert_eq!(service.transport.calls().len(), 1);
+    let stored = service.load().await.unwrap().unwrap();
+    assert_eq!(stored.refresh_token, "rt2");
+}
+
+#[tokio::test]
+async fn authorized_without_creds_is_none() {
     let transport = FakeTransport::new(vec![]);
     let service = VkVideoLiveAuthService::with_transport(config(), credentials(), transport);
-    assert!(matches!(
-        service.access_token().await,
-        Err(PlatformError::Auth(_))
-    ));
+    assert!(service.authorized().await.unwrap().is_none());
 }
 
 #[tokio::test]

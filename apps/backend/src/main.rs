@@ -60,6 +60,8 @@ async fn main() {
     let (platforms, build_ingress) = ingress_factory::ingress_factory(
         twitch_config,
         vk_config,
+        state.twitch_api.clone(),
+        state.vk_api.clone(),
         Arc::clone(&state.stream_status),
     );
     let supervisor = IngressSupervisor::new(

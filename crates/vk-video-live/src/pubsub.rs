@@ -1,4 +1,5 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::result::Result as StdResult;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -30,7 +31,10 @@ impl PubSub {
         let id = client
             .send_frame(json!({ "connect": { "token": token, "name": "sapa-tv" } }))
             .await?;
-        let reply = client.reply(id).await?;
+        let mut replies = client.collect_replies(&[id]).await?;
+        let reply = replies
+            .pop()
+            .ok_or_else(|| Error::Protocol("connect reply missing".to_string()))?;
         if let Some(error) = reply.get("error") {
             return Err(Error::Protocol(format!("connect rejected: {error}")));
         }
@@ -41,17 +45,47 @@ impl PubSub {
     }
 
     pub async fn subscribe(&mut self, channel: &str) -> Result<()> {
-        let id = self
-            .send_frame(json!({ "subscribe": { "channel": channel } }))
-            .await?;
-        let reply = self.reply(id).await?;
-        if let Some(error) = reply
-            .get("error")
-            .or_else(|| reply.pointer("/subscribe/error"))
-        {
-            return Err(Error::Protocol(format!("subscribe rejected: {error}")));
+        let mut results = self.subscribe_many(&[channel.to_string()]).await?;
+        results.pop().unwrap_or(Ok(()))
+    }
+
+    pub async fn subscribe_many(
+        &mut self,
+        channels: &[String],
+    ) -> Result<Vec<StdResult<(), Error>>> {
+        if channels.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(())
+        let mut ids = Vec::with_capacity(channels.len());
+        for channel in channels {
+            let id = self
+                .send_frame(json!({ "subscribe": { "channel": channel } }))
+                .await?;
+            ids.push(id);
+        }
+        let replies = self.collect_replies(&ids).await?;
+        let mut succeeded = 0;
+        let mut results = Vec::with_capacity(channels.len());
+        for reply in replies {
+            if let Some(error) = reply
+                .get("error")
+                .or_else(|| reply.pointer("/subscribe/error"))
+            {
+                results.push(Err(Error::Protocol(format!("subscribe rejected: {error}"))));
+            } else {
+                succeeded += 1;
+                results.push(Ok(()));
+            }
+        }
+        if succeeded == 0 {
+            let first = results
+                .iter()
+                .find_map(|result| result.as_ref().err())
+                .map(ToString::to_string)
+                .unwrap_or_else(|| "subscribe rejected".to_string());
+            return Err(Error::Protocol(format!("no channels subscribed: {first}")));
+        }
+        Ok(results)
     }
 
     pub async fn next_push(&mut self) -> Result<String> {
@@ -62,15 +96,16 @@ impl PubSub {
             let text = self.read_text().await?;
             let value = parse_frame(&text)?;
             if let Some(pong) = pong_reply(&value) {
-                self.ws
-                    .send(Message::text(pong.to_string()))
-                    .await
-                    .map_err(|e| Error::Protocol(format!("ws send: {e}")))?;
+                self.send_pong(pong).await?;
                 continue;
             }
             if value.get("push").is_some() {
                 return Ok(text);
             }
+            if let Some(id) = value.get("id").and_then(Value::as_u64) {
+                return Err(Error::Protocol(format!("unexpected reply id: {id}")));
+            }
+            return Err(Error::Protocol(format!("unexpected frame: {value}")));
         }
     }
 
@@ -89,24 +124,43 @@ impl PubSub {
         Ok(id)
     }
 
-    async fn reply(&mut self, id: u64) -> Result<Value> {
-        loop {
+    async fn send_pong(&mut self, pong: Value) -> Result<()> {
+        self.ws
+            .send(Message::text(pong.to_string()))
+            .await
+            .map_err(|e| Error::Protocol(format!("ws send: {e}")))
+    }
+
+    async fn collect_replies(&mut self, ids: &[u64]) -> Result<Vec<Value>> {
+        let mut received: HashMap<u64, Value> = HashMap::new();
+        while received.len() < ids.len() {
             let text = self.read_text().await?;
             let value = parse_frame(&text)?;
-            if value.get("id").and_then(Value::as_u64) == Some(id) {
-                return Ok(value);
-            }
             if let Some(pong) = pong_reply(&value) {
-                self.ws
-                    .send(Message::text(pong.to_string()))
-                    .await
-                    .map_err(|e| Error::Protocol(format!("ws send: {e}")))?;
+                self.send_pong(pong).await?;
                 continue;
             }
             if value.get("push").is_some() {
                 self.pending.push_back(text);
+                continue;
+            }
+            let Some(id) = value.get("id").and_then(Value::as_u64) else {
+                return Err(Error::Protocol(format!("unexpected frame: {value}")));
+            };
+            if !ids.contains(&id) {
+                return Err(Error::Protocol(format!("unexpected reply id: {id}")));
+            }
+            if received.insert(id, value).is_some() {
+                return Err(Error::Protocol(format!("duplicate reply id: {id}")));
             }
         }
+        ids.iter()
+            .map(|id| {
+                received
+                    .remove(id)
+                    .ok_or_else(|| Error::Protocol(format!("missing reply id: {id}")))
+            })
+            .collect()
     }
 
     async fn read_text(&mut self) -> Result<String> {

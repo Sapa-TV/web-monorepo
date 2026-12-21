@@ -66,18 +66,14 @@ where
             return Err(ActionError::RateLimited);
         }
 
-        let bearer = self
+        let auth = self
             .auth
-            .bearer()
+            .authorized()
             .await
-            .map_err(|e| ActionError::Api(e.to_string()))?;
-        let channel_url = self
-            .auth
-            .channel_url()
-            .await
-            .map_err(|e| ActionError::Api(e.to_string()))?;
+            .map_err(|e| ActionError::Api(e.to_string()))?
+            .ok_or_else(|| ActionError::Api("vk credentials are not configured".to_string()))?;
         let transport = self.auth.transport();
-        let channel = api::channel(transport, &bearer, &channel_url)
+        let channel = api::channel(transport, &auth.bearer, &auth.channel_url)
             .await
             .map_err(map_vk)?;
         let stream_id = channel
@@ -86,7 +82,7 @@ where
             .map(|stream| stream.id)
             .ok_or_else(|| ActionError::Api("vk stream is offline".to_string()))?;
 
-        api::send_chat_message(transport, &bearer, &channel_url, &stream_id, text)
+        api::send_chat_message(transport, &auth.bearer, &auth.channel_url, &stream_id, text)
             .await
             .map_err(map_vk)
     }

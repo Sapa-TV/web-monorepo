@@ -8,7 +8,7 @@ use crate::orders::service::{
     GameOrderFilter, GameOrderService, MovieOrderFilter, MovieOrderService, VipRecordFilter,
     VipService,
 };
-use crate::sheets::client::SheetsClient;
+use crate::sheets::client::{SheetRangeValues, SheetsClient};
 use crate::sheets::parse;
 use crate::sheets::settings::SheetsSettings;
 use model::orders::game::{GameOrder, GameOrderKind, NewGameOrder, OrderSource};
@@ -20,6 +20,45 @@ use model::orders::vip::{NewVipRecord, VipKind, VipRecord, VipStatus};
 const GAMES_RANGE: &str = "'Игры'!A1:H1000";
 const MOVIES_RANGE: &str = "'Фильмы'!A1:H1000";
 const VIP_RANGE: &str = "'VIP\\Unvip'!A1:H1000";
+
+fn split_import_ranges(
+    ranges: Vec<SheetRangeValues>,
+) -> Result<[Vec<Vec<String>>; 3], SheetsError> {
+    if ranges.len() != 3 {
+        return Err(SheetsError::Api(format!(
+            "expected 3 range responses, got {}",
+            ranges.len()
+        )));
+    }
+    let mut slots: [Option<Vec<Vec<String>>>; 3] = [None, None, None];
+    for item in ranges {
+        let index = match item.range.as_str() {
+            GAMES_RANGE => 0,
+            MOVIES_RANGE => 1,
+            VIP_RANGE => 2,
+            other => {
+                return Err(SheetsError::Api(format!(
+                    "unexpected range in response: {other}"
+                )));
+            }
+        };
+        if slots[index].replace(item.values).is_some() {
+            return Err(SheetsError::Api(format!(
+                "duplicate range in response: {}",
+                item.range
+            )));
+        }
+    }
+    let [games, movies, vip] = slots;
+    Ok([
+        games
+            .ok_or_else(|| SheetsError::Api(format!("missing range in response: {GAMES_RANGE}")))?,
+        movies.ok_or_else(|| {
+            SheetsError::Api(format!("missing range in response: {MOVIES_RANGE}"))
+        })?,
+        vip.ok_or_else(|| SheetsError::Api(format!("missing range in response: {VIP_RANGE}")))?,
+    ])
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -171,9 +210,10 @@ where
         let spreadsheet_id = parse::parse_spreadsheet_id(spreadsheet_url)
             .ok_or(SheetsError::InvalidSpreadsheetUrl)?;
 
-        let games_values = client.get_values(&spreadsheet_id, GAMES_RANGE).await?;
-        let movies_values = client.get_values(&spreadsheet_id, MOVIES_RANGE).await?;
-        let vip_values = client.get_values(&spreadsheet_id, VIP_RANGE).await?;
+        let ranges = client
+            .get_ranges(&spreadsheet_id, &[GAMES_RANGE, MOVIES_RANGE, VIP_RANGE])
+            .await?;
+        let [games_values, movies_values, vip_values] = split_import_ranges(ranges)?;
 
         let parsed_games = parse::parse_game_rows(&games_values);
         let parsed_movies = parse::parse_movie_rows(&movies_values);
@@ -439,28 +479,52 @@ where
             .rev()
             .collect::<Vec<_>>();
 
-        client
-            .clear_values(&spreadsheet_id, GAMES_CLEAR_RANGE)
-            .await?;
-        client
-            .update_values(&spreadsheet_id, GAMES_CLEAR_RANGE, build_game_rows(&games))
-            .await?;
-        client
-            .clear_values(&spreadsheet_id, MOVIES_CLEAR_RANGE)
-            .await?;
-        client
-            .update_values(
-                &spreadsheet_id,
-                MOVIES_CLEAR_RANGE,
-                build_movie_rows(&movies),
-            )
-            .await?;
-        client
-            .clear_values(&spreadsheet_id, VIP_CLEAR_RANGE)
-            .await?;
-        client
-            .update_values(&spreadsheet_id, VIP_CLEAR_RANGE, build_vip_rows(&vip))
-            .await?;
+        let (games_result, movies_result, vip_result) = tokio::join!(
+            async {
+                client
+                    .clear_values(&spreadsheet_id, GAMES_CLEAR_RANGE)
+                    .await?;
+                client
+                    .update_values(&spreadsheet_id, GAMES_CLEAR_RANGE, build_game_rows(&games))
+                    .await?;
+                Ok::<(), SheetsError>(())
+            },
+            async {
+                client
+                    .clear_values(&spreadsheet_id, MOVIES_CLEAR_RANGE)
+                    .await?;
+                client
+                    .update_values(
+                        &spreadsheet_id,
+                        MOVIES_CLEAR_RANGE,
+                        build_movie_rows(&movies),
+                    )
+                    .await?;
+                Ok::<(), SheetsError>(())
+            },
+            async {
+                client
+                    .clear_values(&spreadsheet_id, VIP_CLEAR_RANGE)
+                    .await?;
+                client
+                    .update_values(&spreadsheet_id, VIP_CLEAR_RANGE, build_vip_rows(&vip))
+                    .await?;
+                Ok::<(), SheetsError>(())
+            },
+        );
+        let mut first_error = None;
+        for result in [games_result, movies_result, vip_result] {
+            if let Err(error) = result {
+                if first_error.is_none() {
+                    first_error = Some(error);
+                } else {
+                    tracing::warn!(%error, "additional sheet sync failed");
+                }
+            }
+        }
+        if let Some(error) = first_error {
+            return Err(error);
+        }
 
         let synced_at = Utc::now();
         *self.last_sync.lock().expect("last_sync poisoned") = Some(synced_at);

@@ -75,6 +75,7 @@ impl PlatformEvent {
         Serialize,
         Deserialize,
         ToSchema,
+        Hash,
         strum::EnumString,
         strum::IntoStaticStr
     ),

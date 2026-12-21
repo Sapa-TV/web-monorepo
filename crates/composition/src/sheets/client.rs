@@ -6,9 +6,10 @@ use base64::engine::general_purpose::STANDARD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use reqwest::header::CONTENT_TYPE;
 use serde::Deserialize;
+use tokio::sync::Mutex as AsyncMutex;
 
 use domain::error::SheetsError;
-use domain::sheets::client::SheetsClient;
+use domain::sheets::client::{SheetRangeValues, SheetsClient};
 
 const SHEETS_SCOPE: &str = "https://www.googleapis.com/auth/spreadsheets";
 const DEFAULT_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
@@ -40,6 +41,7 @@ pub struct GoogleSheetsClient {
     token_uri: String,
     jwt_key: EncodingKey,
     cached_token: Mutex<Option<CachedToken>>,
+    token_refresh: AsyncMutex<()>,
 }
 
 impl GoogleSheetsClient {
@@ -54,6 +56,7 @@ impl GoogleSheetsClient {
             token_uri: key_file.token_uri,
             jwt_key,
             cached_token: Mutex::new(None),
+            token_refresh: AsyncMutex::new(()),
         })
     }
 
@@ -66,14 +69,21 @@ impl GoogleSheetsClient {
         Self::from_key_json(&json)
     }
 
+    fn cached_access_token(&self) -> Option<String> {
+        let cached = self.cached_token.lock().expect("token cache poisoned");
+        cached
+            .as_ref()
+            .filter(|token| token.expires_at > Instant::now() + TOKEN_REFRESH_MARGIN)
+            .map(|token| token.value.clone())
+    }
+
     async fn access_token(&self) -> Result<String, SheetsError> {
-        {
-            let cached = self.cached_token.lock().expect("token cache poisoned");
-            if let Some(token) = cached.as_ref()
-                && token.expires_at > Instant::now() + TOKEN_REFRESH_MARGIN
-            {
-                return Ok(token.value.clone());
-            }
+        if let Some(token) = self.cached_access_token() {
+            return Ok(token);
+        }
+        let _refresh_guard = self.token_refresh.lock().await;
+        if let Some(token) = self.cached_access_token() {
+            return Ok(token);
         }
 
         #[derive(serde::Serialize)]
@@ -137,32 +147,67 @@ impl GoogleSheetsClient {
         format!("{API_BASE}/{spreadsheet_id}/values/{encoded}")
     }
 
-    pub async fn get_values(
+    pub async fn get_ranges(
         &self,
         spreadsheet_id: &str,
-        range: &str,
-    ) -> Result<Vec<Vec<String>>, SheetsError> {
+        ranges: &[&str],
+    ) -> Result<Vec<SheetRangeValues>, SheetsError> {
         #[derive(Deserialize)]
-        struct ValuesResponse {
+        struct ValueRange {
+            #[serde(default)]
+            range: String,
             #[serde(default)]
             values: Vec<Vec<String>>,
         }
 
+        #[derive(Deserialize)]
+        struct BatchValuesResponse {
+            #[serde(rename = "valueRanges", default)]
+            value_ranges: Vec<ValueRange>,
+        }
+
+        if ranges.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .extend_pairs(ranges.iter().map(|range| ("ranges", *range)))
+            .finish();
+        let url = format!("{API_BASE}/{spreadsheet_id}/values:batchGet?{query}");
         let token = self.access_token().await?;
         let response = self
             .http
-            .get(Self::values_url(spreadsheet_id, range))
+            .get(url)
             .bearer_auth(token)
             .send()
             .await
-            .map_err(|e| SheetsError::Api(format!("values get failed: {e}")))?;
-        let body: ValuesResponse = response
+            .map_err(|e| SheetsError::Api(format!("values batch get failed: {e}")))?;
+        let body: BatchValuesResponse = response
             .error_for_status()
-            .map_err(|e| SheetsError::Api(format!("values get rejected: {e}")))?
+            .map_err(|e| SheetsError::Api(format!("values batch get rejected: {e}")))?
             .json()
             .await
-            .map_err(|e| SheetsError::Api(format!("invalid values response: {e}")))?;
-        Ok(body.values)
+            .map_err(|e| SheetsError::Api(format!("invalid batch values response: {e}")))?;
+        if body.value_ranges.len() != ranges.len() {
+            return Err(SheetsError::Api(format!(
+                "expected {} ranges, got {}",
+                ranges.len(),
+                body.value_ranges.len()
+            )));
+        }
+        ranges
+            .iter()
+            .zip(body.value_ranges)
+            .map(|(requested, item)| {
+                if !item.range.is_empty() && item.range != *requested {
+                    return Err(SheetsError::Api(format!(
+                        "range mismatch: requested {requested}, got {}",
+                        item.range
+                    )));
+                }
+                Ok(SheetRangeValues::new((*requested).to_string(), item.values))
+            })
+            .collect()
     }
 
     pub async fn clear_values(&self, spreadsheet_id: &str, range: &str) -> Result<(), SheetsError> {
@@ -217,12 +262,12 @@ impl GoogleSheetsClient {
 }
 
 impl SheetsClient for GoogleSheetsClient {
-    async fn get_values(
+    async fn get_ranges(
         &self,
         spreadsheet_id: &str,
-        range: &str,
-    ) -> Result<Vec<Vec<String>>, SheetsError> {
-        GoogleSheetsClient::get_values(self, spreadsheet_id, range).await
+        ranges: &[&str],
+    ) -> Result<Vec<SheetRangeValues>, SheetsError> {
+        GoogleSheetsClient::get_ranges(self, spreadsheet_id, ranges).await
     }
 
     async fn clear_values(&self, spreadsheet_id: &str, range: &str) -> Result<(), SheetsError> {

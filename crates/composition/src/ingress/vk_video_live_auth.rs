@@ -16,6 +16,13 @@ use domain::error::ingress::PlatformError;
 use domain::session::exchange::ExchangedToken;
 use model::platform::{PlatformCredentialRepository, PlatformId};
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct VkAuthorized {
+    pub bearer: String,
+    pub channel_url: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct VkCreds {
@@ -221,9 +228,14 @@ where
     }
 
     pub async fn load(&self) -> Result<Option<VkCreds>, PlatformError> {
+        let _guard = self.credentials.lock(PlatformId::VK_VIDEO_LIVE).await;
+        self.load_unlocked().await
+    }
+
+    async fn load_unlocked(&self) -> Result<Option<VkCreds>, PlatformError> {
         let stored = self
             .credentials
-            .load_credential(PlatformId::VK_VIDEO_LIVE)
+            .load_credential_unlocked(PlatformId::VK_VIDEO_LIVE)
             .await
             .map_err(|e| PlatformError::AuthTransient(e.to_string()))?;
         match stored.filter(|s| !s.is_empty()) {
@@ -235,26 +247,28 @@ where
     }
 
     pub async fn save(&self, creds: &VkCreds) -> Result<(), PlatformError> {
+        let _guard = self.credentials.lock(PlatformId::VK_VIDEO_LIVE).await;
         let raw = serde_json::to_string(creds)
             .map_err(|e| PlatformError::Auth(format!("vk creds serialize: {e}")))?;
         self.credentials
-            .save_credential(PlatformId::VK_VIDEO_LIVE, &raw)
+            .save_credential_unlocked(PlatformId::VK_VIDEO_LIVE, &raw)
             .await
             .map_err(|e| PlatformError::Auth(e.to_string()))
     }
 
-    async fn save_rotated(&self, creds: &VkCreds) -> Result<(), PlatformError> {
+    async fn save_rotated_unlocked(&self, creds: &VkCreds) -> Result<(), PlatformError> {
         let raw = serde_json::to_string(creds)
             .map_err(|e| PlatformError::Auth(format!("vk creds serialize: {e}")))?;
         self.credentials
-            .save_rotated(PlatformId::VK_VIDEO_LIVE, &raw)
+            .save_rotated_unlocked(PlatformId::VK_VIDEO_LIVE, &raw)
             .await
             .map_err(|e| PlatformError::AuthTransient(e.to_string()))
     }
 
     pub async fn clear(&self) -> Result<(), PlatformError> {
+        let _guard = self.credentials.lock(PlatformId::VK_VIDEO_LIVE).await;
         self.credentials
-            .clear_credential(PlatformId::VK_VIDEO_LIVE)
+            .clear_credential_unlocked(PlatformId::VK_VIDEO_LIVE)
             .await
             .map_err(|e| PlatformError::Auth(e.to_string()))
     }
@@ -326,11 +340,11 @@ where
         })
     }
 
-    pub async fn access_token(&self) -> Result<String, PlatformError> {
-        let mut creds = self
-            .load()
-            .await?
-            .ok_or_else(|| PlatformError::Auth("vk credentials are not configured".to_string()))?;
+    pub async fn authorized(&self) -> Result<Option<VkAuthorized>, PlatformError> {
+        let _guard = self.credentials.lock(PlatformId::VK_VIDEO_LIVE).await;
+        let Some(mut creds) = self.load_unlocked().await? else {
+            return Ok(None);
+        };
         if creds.expires_at - 60 <= Utc::now().timestamp() {
             let token = self
                 .oauth
@@ -341,32 +355,17 @@ where
                 )
                 .await
                 .map_err(map_auth_refresh)?;
-            creds.access_token = token.access_token.clone();
+            creds.access_token = token.access_token;
             if !token.refresh_token.is_empty() {
-                creds.refresh_token = token.refresh_token.clone();
+                creds.refresh_token = token.refresh_token;
             }
             creds.expires_at = Utc::now().timestamp() + token.expires_in as i64;
-            self.save_rotated(&creds).await?;
+            self.save_rotated_unlocked(&creds).await?;
         }
-        Ok(creds.access_token)
-    }
-
-    pub async fn bearer(&self) -> Result<String, PlatformError> {
-        Ok(format!("Bearer {}", self.access_token().await?))
-    }
-
-    pub async fn channel_id(&self) -> Result<u64, PlatformError> {
-        self.load()
-            .await?
-            .ok_or_else(|| PlatformError::Auth("vk credentials are not configured".to_string()))
-            .map(|creds| creds.channel_id)
-    }
-
-    pub async fn channel_url(&self) -> Result<String, PlatformError> {
-        self.load()
-            .await?
-            .ok_or_else(|| PlatformError::Auth("vk credentials are not configured".to_string()))
-            .map(|creds| creds.channel_url)
+        Ok(Some(VkAuthorized {
+            bearer: format!("Bearer {}", creds.access_token),
+            channel_url: creds.channel_url,
+        }))
     }
 }
 

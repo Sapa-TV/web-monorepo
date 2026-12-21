@@ -51,9 +51,14 @@ where
     R: PlatformCredentialRepository,
 {
     pub fn new(config: Arc<TwitchConfig>, credentials: Arc<PlatformCredentialService<R>>) -> Self {
+        let auth = Arc::new(TwitchAuthService::new(Arc::clone(&config), credentials));
+        Self::with_auth(config, auth)
+    }
+
+    pub fn with_auth(config: Arc<TwitchConfig>, auth: Arc<TwitchAuthService<R>>) -> Self {
         Self {
-            config: Arc::clone(&config),
-            auth: Arc::new(TwitchAuthService::new(config, credentials)),
+            config,
+            auth,
             platform: PlatformId::TWITCH,
         }
     }

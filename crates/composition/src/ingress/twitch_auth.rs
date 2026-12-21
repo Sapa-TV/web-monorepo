@@ -1,17 +1,21 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::StreamExt;
+use tokio::sync::Mutex;
 use twitch_api::helix::HelixClient;
 use twitch_api::helix::points::CustomReward;
 use twitch_api::helix::users::User;
 use twitch_api::types::{self, Collection, RewardId};
 use twitch_oauth2::tokens::errors::{RefreshTokenError, RetrieveTokenError, ValidationError};
-use twitch_oauth2::{ClientId, ClientSecret, RefreshToken, Scope, UserToken};
+use twitch_oauth2::{ClientId, ClientSecret, RefreshToken, Scope, TwitchToken, UserToken};
 
 use crate::config::TwitchConfig;
 use crate::platform::PlatformCredentialService;
 use domain::error::ingress::PlatformError;
 use model::platform::{PlatformCredentialRepository, PlatformId};
+
+const TWITCH_TOKEN_REFRESH_MARGIN: Duration = Duration::from_secs(60);
 
 pub(crate) const INGRESS_SCOPES: &[Scope] = &[
     Scope::ChatRead,
@@ -22,6 +26,11 @@ pub(crate) const INGRESS_SCOPES: &[Scope] = &[
     Scope::UserWriteChat,
 ];
 
+struct CachedUserToken {
+    token: UserToken,
+    revision: u64,
+}
+
 #[non_exhaustive]
 pub struct TwitchAuthService<R>
 where
@@ -30,6 +39,7 @@ where
     config: Arc<TwitchConfig>,
     http: reqwest::Client,
     credentials: Arc<PlatformCredentialService<R>>,
+    tokens: Mutex<Option<CachedUserToken>>,
 }
 
 impl<R> TwitchAuthService<R>
@@ -41,6 +51,7 @@ where
             config,
             http: reqwest::Client::new(),
             credentials,
+            tokens: Mutex::new(None),
         }
     }
 
@@ -49,7 +60,16 @@ where
     }
 
     pub async fn user_token(&self) -> Result<UserToken, PlatformError> {
-        let refresh_token = self.current_refresh_token().await?;
+        let mut cached = self.tokens.lock().await;
+        let _guard = self.credentials.lock(PlatformId::TWITCH).await;
+        let revision = self.credentials.revision();
+        if let Some(entry) = cached.as_ref()
+            && entry.revision == revision
+            && entry.token.expires_in() > TWITCH_TOKEN_REFRESH_MARGIN
+        {
+            return Ok(entry.token.clone());
+        }
+        let refresh_token = self.load_refresh_token_unlocked().await?;
         let token = UserToken::from_refresh_token(
             &self.http,
             RefreshToken::new(refresh_token),
@@ -58,7 +78,11 @@ where
         )
         .await
         .map_err(map_twitch_auth)?;
-        self.persist_rotated(&token).await;
+        self.persist_rotated_unlocked(&token).await?;
+        *cached = Some(CachedUserToken {
+            token: token.clone(),
+            revision,
+        });
         Ok(token)
     }
 
@@ -83,9 +107,15 @@ where
             .map_err(|e| PlatformError::TwitchApi(e.to_string()))
     }
 
+    #[cfg(test)]
     async fn current_refresh_token(&self) -> Result<String, PlatformError> {
+        let _guard = self.credentials.lock(PlatformId::TWITCH).await;
+        self.load_refresh_token_unlocked().await
+    }
+
+    async fn load_refresh_token_unlocked(&self) -> Result<String, PlatformError> {
         self.credentials
-            .load_credential(PlatformId::TWITCH)
+            .load_credential_unlocked(PlatformId::TWITCH)
             .await
             .map_err(|e| PlatformError::Auth(e.to_string()))?
             .filter(|s| !s.is_empty())
@@ -94,17 +124,14 @@ where
             })
     }
 
-    async fn persist_rotated(&self, token: &UserToken) {
+    async fn persist_rotated_unlocked(&self, token: &UserToken) -> Result<(), PlatformError> {
         let Some(refresh_token) = token.refresh_token.as_ref() else {
-            return;
+            return Ok(());
         };
-        if let Err(e) = self
-            .credentials
-            .save_rotated(PlatformId::TWITCH, refresh_token.secret())
+        self.credentials
+            .save_rotated_unlocked(PlatformId::TWITCH, refresh_token.secret())
             .await
-        {
-            tracing::warn!("{e}");
-        }
+            .map_err(|e| PlatformError::Auth(e.to_string()))
     }
 }
 

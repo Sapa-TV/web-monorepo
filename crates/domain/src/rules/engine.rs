@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use strum::IntoDiscriminant;
@@ -10,7 +11,7 @@ use crate::rules::service::RuleService;
 use model::actions::ActionId;
 use model::actions::action::Action;
 use model::actions::repository::ActionRepository;
-use model::event::{PlatformEvent, PlatformEventPayload};
+use model::event::{PlatformEvent, PlatformEventPayload, RuleTrigger};
 use model::platform::PlatformId;
 use model::rules::repository::RuleRepository;
 use model::rules::rule::{
@@ -29,8 +30,12 @@ where
 
 #[non_exhaustive]
 struct ActiveRules {
-    rules: Vec<Rule>,
-    actions: Vec<(ActionId, Arc<Action>)>,
+    by_trigger: HashMap<RuleTrigger, Vec<CompiledRule>>,
+}
+
+struct CompiledRule {
+    rule: Rule,
+    action: Arc<Action>,
 }
 
 impl<R, A> RuleEngine<R, A>
@@ -80,17 +85,28 @@ where
     }
 
     async fn reload(&self) -> Result<ActiveRules, RuleServiceError> {
-        let rules = self.rules.enabled_rules().await?;
-        let mut actions = Vec::new();
-        for rule in &rules {
-            let Some(action) = self.actions.get(rule.action_id).await? else {
+        let (rules, actions) = tokio::try_join!(self.rules.enabled_rules(), async {
+            self.actions.list().await.map_err(RuleServiceError::from)
+        })?;
+        let actions: HashMap<ActionId, Arc<Action>> = actions
+            .into_iter()
+            .filter(|action| action.enabled)
+            .map(|action| (action.id, Arc::new(action)))
+            .collect();
+        let mut by_trigger: HashMap<RuleTrigger, Vec<CompiledRule>> = HashMap::new();
+        for rule in rules {
+            let Some(action) = actions.get(&rule.action_id) else {
                 continue;
             };
-            if action.enabled {
-                actions.push((rule.action_id, Arc::new(action)));
-            }
+            by_trigger
+                .entry(rule.trigger)
+                .or_default()
+                .push(CompiledRule {
+                    rule,
+                    action: Arc::clone(action),
+                });
         }
-        Ok(ActiveRules { rules, actions })
+        Ok(ActiveRules { by_trigger })
     }
 
     async fn process(
@@ -100,17 +116,15 @@ where
         active: &ActiveRules,
     ) {
         let trigger = event.payload.discriminant();
-        for rule in &active.rules {
-            if rule.trigger != trigger
-                || !conditions_match(&rule.conditions, &event.payload, event.platform)
-            {
+        let Some(rules) = active.by_trigger.get(&trigger) else {
+            return;
+        };
+        for compiled in rules {
+            if !conditions_match(&compiled.rule.conditions, &event.payload, event.platform) {
                 continue;
             }
-            let Some((_, action)) = active.actions.iter().find(|(id, _)| *id == rule.action_id)
-            else {
-                continue;
-            };
-            let action_event = ActionEvent::from_action(Arc::clone(action), Arc::clone(event));
+            let action_event =
+                ActionEvent::from_action(Arc::clone(&compiled.action), Arc::clone(event));
             if tx.send(action_event).await.is_err() {
                 tracing::warn!("rule engine: action bus closed, stopping");
                 return;
