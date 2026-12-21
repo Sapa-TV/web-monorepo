@@ -47,16 +47,16 @@
 					{#each active as e (e.id)}
 						<tr>
 							<td>{e.user_name || e.user_id}</td>
-							<td
-								><Badge tone={e.status.toLowerCase() as BadgeTone}
+							<td>
+								<Badge tone={e.status.toLowerCase() as BadgeTone}
 									>{e.status}</Badge
-								></td
-							>
-							<td
-								>{e.status === "Spinning"
+								>
+							</td>
+							<td>
+								{e.status === "Spinning"
 									? e.slot_name || e.result_slot_id || "—"
-									: "—"}</td
-							>
+									: "—"}
+							</td>
 							<td class="actions-cell">
 								{#if e.status === "Pending" || e.status === "Error"}
 									<Button
@@ -109,14 +109,14 @@
 					{#each [...done].reverse() as e (e.id)}
 						<tr>
 							<td>{e.user_name || e.user_id}</td>
-							<td
-								>{e.status === "Completed" ? e.slot_name || "✔" : "отменён"}</td
-							>
+							<td>
+								{e.status === "Completed" ? e.slot_name || "✔" : "отменён"}
+							</td>
 							<td>
 								<Badge tone={e.status.toLowerCase() as BadgeTone}
 									>{e.status}</Badge
-								></td
-							>
+								>
+							</td>
 						</tr>
 					{/each}
 				{/if}

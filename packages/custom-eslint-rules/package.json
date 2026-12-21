@@ -4,9 +4,9 @@
 	"description": "Custom ESLint rules and configs for Sapa's Svelte codebase.",
 	"main": "index.js",
 	"scripts": {
-		"lint": "prettier --check . && eslint .",
+		"lint": "biome check . && eslint .",
 		"test": "node --test \"tests/*.test.js\"",
-		"format": "prettier --write . --log-level warn"
+		"format": "biome format --write ."
 	},
 	"keywords": [],
 	"author": "Th0rN13",
@@ -19,7 +19,6 @@
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
 		"eslint": "^10.8.0",
-		"eslint-config-prettier": "^10.1.8",
-		"prettier": "^3.9.6"
+		"eslint-config-prettier": "^10.1.8"
 	}
 }

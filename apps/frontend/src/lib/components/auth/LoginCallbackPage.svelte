@@ -146,8 +146,8 @@
 	<AuthCard title="Sapa TV" subtitle="Вход в аккаунт" {error}>
 		{#if pendingTicket}
 			<p class="login__status">
-				Этот аккаунт {providerLabel(provider)} уже привязан к другому профилю. Объединить
-				его с текущим? Заявки и подписки переедут в текущий аккаунт.
+				Этот аккаунт {providerLabel(provider)} уже привязан к другому профилю.
+				Объединить его с текущим? Заявки и подписки переедут в текущий аккаунт.
 			</p>
 			<div class="login__actions">
 				<Button variant="primary" onclick={handleMerge} disabled={busy}>

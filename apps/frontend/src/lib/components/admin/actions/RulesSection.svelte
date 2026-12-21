@@ -151,11 +151,9 @@
 						{#each rules as rule (rule.id)}
 							<tr>
 								<td>{rule.name}</td>
-								<td
-									>{rule.trigger === RuleTrigger.ChatMessage
-										? "Чат"
-										: "Награда"}</td
-								>
+								<td>
+									{rule.trigger === RuleTrigger.ChatMessage ? "Чат" : "Награда"}
+								</td>
 								<td class="mono">{conditionsLabel(rule.conditions)}</td>
 								<td>{actionName(rule.action_id)}</td>
 								<td>{rule.enabled ? "да" : "нет"}</td>

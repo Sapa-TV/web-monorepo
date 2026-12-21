@@ -212,9 +212,10 @@
 								onchange={(e) =>
 									toggleReward(reward.id, e.currentTarget.checked)}
 							>
-								{reward.title} ({reward.cost}) · {platformLabel(
-									reward.platform,
-								)}{reward.used_in_rules ? " • в правилах" : ""}
+								{reward.title} ({reward.cost}) ·
+								{platformLabel(reward.platform)}{reward.used_in_rules
+									? " • в правилах"
+									: ""}
 							</Checkbox>
 						{/each}
 					</div>

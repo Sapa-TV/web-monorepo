@@ -5,8 +5,8 @@
 	"scripts": {
 		"dev": "cargo run -p gen-openapi -- generated/openapi.json && dotenv -e .env.dev -- concurrently -k -n backend,frontend \"cargo run -p backend\" \"pnpm --filter frontend dev\"",
 		"dev:debug": "cargo run -p gen-openapi -- generated/openapi.json && dotenv -e .env.debug -e .env.dev -- concurrently -k -n backend,frontend \"cargo run -p backend\" \"pnpm --filter frontend dev\"",
-		"format": "prettier --write . --log-level warn && cargo fmt",
-		"format:check": "prettier --check . && cargo fmt --check",
+		"format": "biome format --write . && cargo fmt",
+		"format:check": "biome check . && cargo fmt --check",
 		"check:generated": "cargo run -p gen-openapi -- --check generated/openapi.json && cargo run -p gen-catalog-contract -- --check generated/catalog.openapi.json && pnpm exec turbo run check:generated --filter=@sapa-tv-ru/catalog-contract --filter=@sapa-tv-ru/api-client"
 	},
 	"keywords": [],
@@ -15,10 +15,9 @@
 	"packageManager": "pnpm@12.18.0",
 	"devDependencies": {
 		"@ast-grep/cli": "^0.45.0",
+		"@biomejs/biome": "2.6.11",
 		"concurrently": "^10.0.4",
 		"dotenv-cli": "^11.0.0",
-		"prettier": "^3.9.6",
-		"prettier-plugin-svelte": "^4.1.1",
 		"turbo": "^2.10.9"
 	}
 }

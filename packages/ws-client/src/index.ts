@@ -55,7 +55,9 @@ const DEFAULT_RETRY_MAX_MS = 15_000;
 export function connectWs(options: WsClientOptions): WsClient {
 	const factory =
 		options.socketFactory ??
-		(globalThis.WebSocket as unknown as new (url: string) => SocketLike);
+		(globalThis.WebSocket as unknown as new (
+			url: string,
+		) => SocketLike);
 	const retryBaseMs = options.retryBaseMs ?? DEFAULT_RETRY_BASE_MS;
 	const retryMaxMs = options.retryMaxMs ?? DEFAULT_RETRY_MAX_MS;
 	let retryMs = retryBaseMs;

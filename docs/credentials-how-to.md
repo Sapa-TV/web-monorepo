@@ -23,6 +23,7 @@ VPS, как перешифровать `.env.sops`.
   владелец приватного age-ключа** (ключ лежит на VPS). Приватный ключ в репо НЕ
   кладём.
 - Поменял `.env` → перешифруй и закоммить:
+
   ```sh
   just encrypt-env   # sops -e --input-type dotenv --output-type dotenv .env > .env.sops
   ```
@@ -89,6 +90,7 @@ Redirect URI прописать в настройках приложения VK 
 путей в контейнере):
 
 1. Положить JSON в `secrets/google-sa.json` (папка в .gitignore) и выполнить:
+
    ```sh
    just google-key          # печатает готовую строку GOOGLE_SERVICE_ACCOUNT_KEY_BASE64=...
    just google-key путь\к\другому.json   # если файл лежит не там

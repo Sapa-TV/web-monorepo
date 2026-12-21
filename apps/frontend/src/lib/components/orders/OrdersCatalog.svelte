@@ -114,9 +114,9 @@
 					<td class="title cell-grow">{order.title ?? "—"}</td>
 					<td class="cell-nowrap">{order.customer_name}</td>
 					<td class="cell-nowrap">{kindLabel(order.kind)}</td>
-					<td class="cell-nowrap"
-						>{sourceLabels[order.source] ?? order.source}</td
-					>
+					<td class="cell-nowrap">
+						{sourceLabels[order.source] ?? order.source}
+					</td>
 					<td class="cell-nowrap">
 						<Badge tone={order.status}>{statusLabel(order.status)}</Badge>
 					</td>

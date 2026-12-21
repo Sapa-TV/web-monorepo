@@ -128,9 +128,13 @@
 
 				<Field label="Цвет">
 					<span class="color-field">
-						<!-- eslint-disable-next-line svelte/no-inline-styles : color comes from DB -->
-						<span class="dot" style:background={color} aria-hidden="true"
+						<!-- eslint-disable svelte/no-inline-styles : color comes from DB -->
+						<span
+							class="dot"
+							style:background={color}
+							aria-hidden="true"
 						></span>
+						<!-- eslint-enable svelte/no-inline-styles -->
 						<Input type="text" placeholder="#9d9d9d" bind:value={color} />
 					</span>
 				</Field>

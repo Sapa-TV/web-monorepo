@@ -66,7 +66,9 @@ export class DockStore {
 	private readonly accessKey: string;
 	private readonly wapiAuth: { headers: Record<string, string> };
 	private readonly pollIntervalMs: number;
-	private readonly socketFactory?: new (_url: string) => SocketLike;
+	private readonly socketFactory?: new (
+		_url: string,
+	) => SocketLike;
 
 	private ws: WsClient | null = null;
 	private pollTimer: ReturnType<typeof setInterval> | undefined;

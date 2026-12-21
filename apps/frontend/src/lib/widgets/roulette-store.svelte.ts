@@ -98,7 +98,9 @@ export class RouletteStore {
 	private readonly wapiAuth: { headers: Record<string, string> };
 	private readonly autoCompleteMs: number;
 	private readonly idleAfterMs: number;
-	private readonly socketFactory?: new (_url: string) => SocketLike;
+	private readonly socketFactory?: new (
+		_url: string,
+	) => SocketLike;
 
 	private ws: WsClient | null = null;
 	private keyOk = false;

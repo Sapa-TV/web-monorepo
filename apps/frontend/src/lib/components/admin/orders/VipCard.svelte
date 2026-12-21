@@ -139,7 +139,8 @@
 			<Alert tone="success">{crud.hint}</Alert>
 		{/if}
 
-		{#if reminders && (reminders.expiring.length > 0 || reminders.awaiting_return.length > 0)}
+		{#if reminders &&
+			(reminders.expiring.length > 0 || reminders.awaiting_return.length > 0)}
 			<div class="reminders">
 				{#if reminders.expiring.length > 0}
 					<div class="reminder-block">
@@ -266,15 +267,15 @@
 							<tr>
 								<td class="mono cell-nowrap">{record.id}</td>
 								<td class="cell-nowrap">{record.customer_name}</td>
-								<td class="cell-nowrap"
-									><Badge tone={record.kind === "vip" ? "ok" : "bad"}>
+								<td class="cell-nowrap">
+									<Badge tone={record.kind === "vip" ? "ok" : "bad"}>
 										{kindLabels[record.kind] ?? record.kind}
 									</Badge>
 								</td>
 								<td class="mono cell-nowrap">{record.roulette_date}</td>
 								<td class="mono cell-nowrap">{record.end_date}</td>
-								<td class="cell-nowrap"
-									><Badge tone={statusTones[record.status] ?? "pending"}>
+								<td class="cell-nowrap">
+									<Badge tone={statusTones[record.status] ?? "pending"}>
 										{statusLabels[record.status] ?? record.status}
 									</Badge>
 								</td>

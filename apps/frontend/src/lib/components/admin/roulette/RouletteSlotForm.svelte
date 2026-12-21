@@ -49,9 +49,13 @@
 
 	<Field label="Редкость">
 		<span class="rarity-select">
-			<!-- eslint-disable-next-line svelte/no-inline-styles : color comes from DB -->
-			<span class="dot" style:background={selectedColor} aria-hidden="true"
+			<!-- eslint-disable svelte/no-inline-styles : color comes from DB -->
+			<span
+				class="dot"
+				style:background={selectedColor}
+				aria-hidden="true"
 			></span>
+			<!-- eslint-enable svelte/no-inline-styles -->
 			<Select bind:value={rarityId} disabled={rarities.length === 0}>
 				{#each rarities as rarity (rarity.id)}
 					<option value={rarity.id}>{rarity.display_name}</option>

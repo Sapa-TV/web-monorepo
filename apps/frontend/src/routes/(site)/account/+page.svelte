@@ -148,7 +148,8 @@
 			</div>
 
 			{#if session && !session.is_guest}
-				<Button variant="cancel" onclick={signOut} disabled={busy}>Выйти</Button
+				<Button variant="cancel" onclick={signOut} disabled={busy}
+					>Выйти</Button
 				>
 			{/if}
 		</section>

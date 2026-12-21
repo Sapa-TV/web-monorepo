@@ -5,8 +5,8 @@
 	"type": "module",
 	"scripts": {
 		"check": "svelte-check --tsconfig ./tsconfig.json",
-		"lint": "prettier --check . && eslint .",
-		"format": "prettier --write . --log-level warn"
+		"lint": "biome check . && eslint .",
+		"format": "biome format --write ."
 	},
 	"exports": {
 		".": {
@@ -29,7 +29,6 @@
 		"eslint-config-prettier": "^10.1.8",
 		"eslint-plugin-svelte": "^3.19.0",
 		"globals": "^17.6.0",
-		"prettier": "^3.8.3",
 		"svelte": "^5.56.1",
 		"svelte-check": "^4.6.0",
 		"typescript": "^6.0.3",

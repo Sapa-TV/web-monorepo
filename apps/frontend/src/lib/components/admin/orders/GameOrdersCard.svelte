@@ -201,9 +201,9 @@
 					<tbody>
 						{#if crud.items.length === 0}
 							<tr>
-								<td class="empty" colspan="7"
-									>Пока пусто — создай заказ или импортируй из таблицы.</td
-								>
+								<td class="empty" colspan="7">
+									Пока пусто — создай заказ или импортируй из таблицы.
+								</td>
 							</tr>
 						{/if}
 						{#each crud.items as order (order.id)}
@@ -211,14 +211,14 @@
 								<td class="mono cell-nowrap">{order.id}</td>
 								<td>{order.title ?? "—"}</td>
 								<td class="cell-nowrap">{order.customer_name}</td>
-								<td class="cell-nowrap"
-									>{kindLabels[order.kind] ?? order.kind}</td
-								>
-								<td class="cell-nowrap"
-									>{sourceLabels[order.source] ?? order.source}</td
-								>
-								<td class="cell-nowrap"
-									><Badge tone={order.status}>
+								<td class="cell-nowrap">
+									{kindLabels[order.kind] ?? order.kind}
+								</td>
+								<td class="cell-nowrap">
+									{sourceLabels[order.source] ?? order.source}
+								</td>
+								<td class="cell-nowrap">
+									<Badge tone={order.status}>
 										{statusLabels[order.status] ?? order.status}
 									</Badge>
 								</td>
