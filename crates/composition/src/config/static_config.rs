@@ -257,9 +257,9 @@ impl StaticConfig {
         }
     }
 
-    pub fn with_vk_video_live(vk: Option<Arc<VkVideoLiveConfig>>) -> Self {
+    pub fn with_vk_video_live(vk_video_live: Option<Arc<VkVideoLiveConfig>>) -> Self {
         Self {
-            vk_video_live: vk,
+            vk_video_live,
             ..Self::default()
         }
     }

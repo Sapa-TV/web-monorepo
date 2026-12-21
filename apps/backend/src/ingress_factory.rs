@@ -18,7 +18,7 @@ use domain::error::ingress::PlatformError;
 use storage_sqlite::platform_credential::SqlitePlatformCredentialRepository;
 
 type TwitchAuth = Arc<TwitchAuthService<SqlitePlatformCredentialRepository>>;
-type VkAuth = Arc<VkVideoLiveAuthService<SqlitePlatformCredentialRepository>>;
+type VkVideoLiveAuth = Arc<VkVideoLiveAuthService<SqlitePlatformCredentialRepository>>;
 
 pub fn log_platform_config(config: &AppConfigStore) {
     match config.twitch() {
@@ -37,16 +37,18 @@ pub fn log_platform_config(config: &AppConfigStore) {
     }
 
     match config.vk_video_live() {
-        Some(vk) => {
+        Some(vk_video_live) => {
             tracing::info!(
                 "vk video live config ready: client_id={}, redirect_uri={}, credentials_redirect_uri={}",
-                vk.client_id,
-                vk.redirect_uri,
-                vk.credentials_redirect_uri
+                vk_video_live.client_id,
+                vk_video_live.redirect_uri,
+                vk_video_live.credentials_redirect_uri
             );
         }
         None => {
-            tracing::info!("vk video live config NOT configured: vk ingress will not work");
+            tracing::info!(
+                "vk video live config NOT configured: vk video live ingress will not work"
+            );
         }
     }
 }
@@ -77,16 +79,16 @@ impl<F> IngressSpawner for F where
 
 pub fn ingress_factory(
     twitch_config: Option<Arc<TwitchConfig>>,
-    vk_config: Option<Arc<VkVideoLiveConfig>>,
+    vk_video_live_config: Option<Arc<VkVideoLiveConfig>>,
     twitch_auth: Option<TwitchAuth>,
-    vk_auth: Option<VkAuth>,
+    vk_video_live_auth: Option<VkVideoLiveAuth>,
     stream_status: Arc<StreamStatus>,
 ) -> (&'static [PlatformId], Box<dyn IngressSpawner>) {
     let mut platform_ids = Vec::new();
     if twitch_config.is_some() && twitch_auth.is_some() {
         platform_ids.push(PlatformId::TWITCH);
     }
-    if vk_config.is_some() && vk_auth.is_some() {
+    if vk_video_live_config.is_some() && vk_video_live_auth.is_some() {
         platform_ids.push(PlatformId::VK_VIDEO_LIVE);
     }
     let platforms: &'static [PlatformId] = Box::leak(platform_ids.into_boxed_slice());
@@ -124,7 +126,7 @@ pub fn ingress_factory(
                     }
                     _ => None,
                 },
-                PlatformId::VK_VIDEO_LIVE => match (&vk_config, &vk_auth) {
+                PlatformId::VK_VIDEO_LIVE => match (&vk_video_live_config, &vk_video_live_auth) {
                     (Some(_config), Some(auth)) => {
                         let auth = Arc::clone(auth);
                         let stream_status = Arc::clone(&stream_status);

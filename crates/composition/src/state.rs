@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use sqlx::SqlitePool;
 
-use crate::admin::auth::AdminAuthService;
-use crate::admin::vk_auth::VkVideoLiveAdminAuthService;
+use crate::admin::twitch_auth::TwitchAdminAuthService;
+use crate::admin::vk_video_live_auth::VkVideoLiveAdminAuthService;
 use crate::catalog::CatalogState;
 use crate::config::store::ConfigStore;
 use crate::ingress::twitch_auth::TwitchAuthService;
@@ -95,13 +95,15 @@ pub struct AppState {
     pub stream_status: Arc<StreamStatus>,
     pub ingress: Arc<EventIngress>,
     pub presence: Arc<Presence>,
-    pub admin_auth: Arc<AdminAuthService<SqlitePlatformCredentialRepository>>,
-    pub vk_admin_auth: Arc<VkVideoLiveAdminAuthService<SqlitePlatformCredentialRepository>>,
+    pub twitch_admin_auth: Arc<TwitchAdminAuthService<SqlitePlatformCredentialRepository>>,
+    pub vk_video_live_admin_auth:
+        Arc<VkVideoLiveAdminAuthService<SqlitePlatformCredentialRepository>>,
     pub credentials: Arc<PlatformCredentialService<SqlitePlatformCredentialRepository>>,
     pub rule_service: Arc<RuleService<SqliteRuleRepository, SqliteActionRepository>>,
     pub action_service: Arc<ActionService<SqliteActionRepository>>,
-    pub twitch_api: Option<Arc<TwitchAuthService<SqlitePlatformCredentialRepository>>>,
-    pub vk_api: Option<Arc<VkVideoLiveAuthService<SqlitePlatformCredentialRepository>>>,
+    pub twitch_ingress_auth: Option<Arc<TwitchAuthService<SqlitePlatformCredentialRepository>>>,
+    pub vk_video_live_ingress_auth:
+        Option<Arc<VkVideoLiveAuthService<SqlitePlatformCredentialRepository>>>,
     pub game_order_service: Arc<GameOrderService<Arc<SqliteGameOrderRepository>>>,
     pub movie_order_service: Arc<MovieOrderService<Arc<SqliteMovieOrderRepository>>>,
     pub vip_service: Arc<VipService<Arc<SqliteVipRecordRepository>>>,
@@ -167,18 +169,24 @@ impl AppStateBuilder {
 
         let credentials = Arc::new(PlatformCredentialService::new(self.credentials_repo));
 
-        let admin_auth = Arc::new(AdminAuthService::new(
+        let twitch_admin_auth = Arc::new(TwitchAdminAuthService::new(
             self.config.twitch().map(|twitch| Arc::new(twitch.clone())),
             Arc::clone(&credentials),
         ));
 
-        let vk_config = self.config.vk_video_live().map(|vk| Arc::new(vk.clone()));
-        let vk_api = vk_config
+        let vk_video_live_config = self
+            .config
+            .vk_video_live()
+            .map(|vk_video_live| Arc::new(vk_video_live.clone()));
+        let vk_video_live_ingress_auth = vk_video_live_config
             .clone()
             .map(|cfg| Arc::new(VkVideoLiveAuthService::new(cfg, Arc::clone(&credentials))));
-        let vk_admin_auth = Arc::new(VkVideoLiveAdminAuthService::new(vk_config, vk_api.clone()));
+        let vk_video_live_admin_auth = Arc::new(VkVideoLiveAdminAuthService::new(
+            vk_video_live_config,
+            vk_video_live_ingress_auth.clone(),
+        ));
 
-        let twitch_api = self.config.twitch().map(|twitch| {
+        let twitch_ingress_auth = self.config.twitch().map(|twitch| {
             Arc::new(TwitchAuthService::new(
                 Arc::new(twitch.clone()),
                 Arc::clone(&credentials),
@@ -292,13 +300,13 @@ impl AppStateBuilder {
             stream_status: Arc::new(StreamStatus::new()),
             ingress,
             presence: Presence::new(),
-            admin_auth,
-            vk_admin_auth,
+            twitch_admin_auth,
+            vk_video_live_admin_auth,
             credentials,
             rule_service,
             action_service,
-            twitch_api,
-            vk_api,
+            twitch_ingress_auth,
+            vk_video_live_ingress_auth,
             game_order_service,
             movie_order_service,
             vip_service,

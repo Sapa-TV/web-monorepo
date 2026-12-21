@@ -14,7 +14,7 @@ use utoipa_axum::routes;
 
 use crate::api::auth::{LOGIN_COOKIE, SESSION_COOKIE, auth_cookie};
 use crate::error::api::ApiError;
-use composition::admin::auth::ExchangedToken;
+use composition::admin::twitch_auth::ExchangedToken;
 use composition::state::AppState;
 use model::consts::session;
 use model::session::{LoginTicket, Session};
@@ -29,7 +29,7 @@ pub struct LoginStartResponse {
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[non_exhaustive]
-pub struct TwitchLoginCallbackQuery {
+pub struct LoginCallbackQuery {
     pub code: String,
     pub state: String,
     #[serde(skip)]
@@ -190,7 +190,7 @@ async fn is_root_session(state: &AppState, session: &Session) -> Result<bool, Un
 pub async fn start_twitch_login(
     State(state): State<AppState>,
 ) -> Result<Json<LoginStartResponse>, StatusCode> {
-    let auth_url = state.admin_auth.start_login()?;
+    let auth_url = state.twitch_admin_auth.start_login()?;
     Ok(Json(LoginStartResponse {
         auth_url,
         _sealed: (),
@@ -209,7 +209,7 @@ pub async fn start_twitch_login(
 pub async fn start_vk_video_live_login(
     State(state): State<AppState>,
 ) -> Result<Json<LoginStartResponse>, StatusCode> {
-    let auth_url = state.vk_admin_auth.start_login()?;
+    let auth_url = state.vk_video_live_admin_auth.start_login()?;
     Ok(Json(LoginStartResponse {
         auth_url,
         _sealed: (),
@@ -220,7 +220,7 @@ pub async fn start_vk_video_live_login(
     get,
     path = "/auth/twitch/callback",
     tag = "auth",
-    params(TwitchLoginCallbackQuery),
+    params(LoginCallbackQuery),
     responses(
         (status = 200, description = "Identity exchanged, one-time login ticket issued", body = LoginCallbackResponse),
         (status = 400, description = "Twitch not configured"),
@@ -230,11 +230,11 @@ pub async fn start_vk_video_live_login(
 pub async fn twitch_login_callback(
     State(state): State<AppState>,
     jar: CookieJar,
-    Query(query): Query<TwitchLoginCallbackQuery>,
+    Query(query): Query<LoginCallbackQuery>,
 ) -> Result<(StatusCode, CookieJar, Json<LoginCallbackResponse>), ApiError> {
     let (exchanged, ticket) = state
         .session_service
-        .exchange_login(&state.admin_auth, &query.code, &query.state)
+        .exchange_login(&state.twitch_admin_auth, &query.code, &query.state)
         .await?;
     let response = LoginCallbackResponse::from((&exchanged, &ticket));
     Ok((
@@ -253,7 +253,7 @@ pub async fn twitch_login_callback(
     get,
     path = "/auth/vk-video-live/callback",
     tag = "auth",
-    params(TwitchLoginCallbackQuery),
+    params(LoginCallbackQuery),
     responses(
         (status = 200, description = "VK Video Live identity exchanged, one-time login ticket issued", body = LoginCallbackResponse),
         (status = 400, description = "VK Video Live not configured"),
@@ -263,11 +263,11 @@ pub async fn twitch_login_callback(
 pub async fn vk_video_live_login_callback(
     State(state): State<AppState>,
     jar: CookieJar,
-    Query(query): Query<TwitchLoginCallbackQuery>,
+    Query(query): Query<LoginCallbackQuery>,
 ) -> Result<(StatusCode, CookieJar, Json<LoginCallbackResponse>), ApiError> {
     let (exchanged, ticket) = state
         .session_service
-        .exchange_login(&state.vk_admin_auth, &query.code, &query.state)
+        .exchange_login(&state.vk_video_live_admin_auth, &query.code, &query.state)
         .await?;
     let response = LoginCallbackResponse::from((&exchanged, &ticket));
     Ok((

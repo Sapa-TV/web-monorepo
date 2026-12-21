@@ -38,7 +38,7 @@ describe("completeCredsAuth", () => {
 		expect(result._unsafeUnwrap()).toEqual(credsResult);
 	});
 
-	it("exchanges code/state via the vk credential callback", async () => {
+	it("exchanges code/state via the vk video live credential callback", async () => {
 		apiMock.vkVideoLiveAuthCallback.mockResolvedValue(okAsync(credsResult));
 
 		const result = await completeCredsAuth(

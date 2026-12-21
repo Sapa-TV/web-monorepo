@@ -16,12 +16,12 @@ impl IngressPlatform {
     pub async fn credentials_configured(self, state: &AppState) -> bool {
         let result = match self {
             Self::Twitch => state
-                .admin_auth
+                .twitch_admin_auth
                 .is_ingress_credentials_configured()
                 .await
                 .map_err(|e| e.to_string()),
             Self::VkVideoLive => state
-                .vk_admin_auth
+                .vk_video_live_admin_auth
                 .is_configured()
                 .await
                 .map_err(|e| e.to_string()),
@@ -35,11 +35,15 @@ impl IngressPlatform {
     pub async fn revoke_credentials(self, state: &AppState) -> Result<(), StatusCode> {
         match self {
             Self::Twitch => state
-                .admin_auth
+                .twitch_admin_auth
                 .revoke_ingress_credentials()
                 .await
                 .map_err(StatusCode::from),
-            Self::VkVideoLive => state.vk_admin_auth.revoke().await.map_err(StatusCode::from),
+            Self::VkVideoLive => state
+                .vk_video_live_admin_auth
+                .revoke()
+                .await
+                .map_err(StatusCode::from),
         }
     }
 }

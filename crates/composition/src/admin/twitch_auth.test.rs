@@ -17,8 +17,8 @@ fn test_config() -> Option<Arc<TwitchConfig>> {
 
 fn test_service(
     config: Option<Arc<TwitchConfig>>,
-) -> AdminAuthService<InMemoryPlatformCredentialRepository> {
-    AdminAuthService::new(
+) -> TwitchAdminAuthService<InMemoryPlatformCredentialRepository> {
+    TwitchAdminAuthService::new(
         config,
         Arc::new(PlatformCredentialService::new(Arc::new(
             InMemoryPlatformCredentialRepository::new(),

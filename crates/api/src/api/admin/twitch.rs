@@ -65,7 +65,7 @@ pub struct TwitchUserResponse {
 pub async fn start_twitch_auth(
     State(state): State<AppState>,
 ) -> Result<Json<TwitchAuthStartResponse>, StatusCode> {
-    let auth_url = state.admin_auth.start()?;
+    let auth_url = state.twitch_admin_auth.start()?;
     Ok(Json(TwitchAuthStartResponse {
         auth_url,
         _sealed: (),
@@ -87,7 +87,10 @@ pub async fn twitch_auth_callback(
     State(state): State<AppState>,
     Query(query): Query<TwitchAuthCallbackQuery>,
 ) -> Result<Json<TwitchAuthCallbackResponse>, StatusCode> {
-    let exchanged = state.admin_auth.complete(&query.code, &query.state).await?;
+    let exchanged = state
+        .twitch_admin_auth
+        .complete(&query.code, &query.state)
+        .await?;
     Ok(Json(TwitchAuthCallbackResponse {
         user_id: exchanged.user_id,
         user_name: exchanged.user_name,
@@ -110,7 +113,10 @@ pub async fn find_twitch_user(
     State(state): State<AppState>,
     Query(query): Query<TwitchUserSearchQuery>,
 ) -> Result<Json<TwitchUserResponse>, StatusCode> {
-    let twitch = state.twitch_api.as_ref().ok_or(StatusCode::BAD_REQUEST)?;
+    let twitch = state
+        .twitch_ingress_auth
+        .as_ref()
+        .ok_or(StatusCode::BAD_REQUEST)?;
     let user = twitch
         .find_user_by_login(&query.login)
         .await

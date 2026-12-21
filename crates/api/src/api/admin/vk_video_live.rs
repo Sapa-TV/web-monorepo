@@ -47,7 +47,7 @@ pub struct VkVideoLiveAuthCallbackResponse {
 pub async fn start_vk_video_live_auth(
     State(state): State<AppState>,
 ) -> Result<Json<VkVideoLiveAuthStartResponse>, StatusCode> {
-    let auth_url = state.vk_admin_auth.start()?;
+    let auth_url = state.vk_video_live_admin_auth.start()?;
     Ok(Json(VkVideoLiveAuthStartResponse {
         auth_url,
         _sealed: (),
@@ -69,12 +69,12 @@ pub async fn vk_video_live_auth_callback(
     State(state): State<AppState>,
     Query(query): Query<VkVideoLiveAuthCallbackQuery>,
 ) -> Result<Json<VkVideoLiveAuthCallbackResponse>, StatusCode> {
-    tracing::info!("vk auth callback: handler entered");
+    tracing::info!("vk video live auth callback: handler entered");
     let identity = state
-        .vk_admin_auth
+        .vk_video_live_admin_auth
         .complete(&query.code, &query.state)
         .await?;
-    tracing::info!(user_id = %identity.user_id, "vk auth callback: completed");
+    tracing::info!(user_id = %identity.user_id, "vk video live auth callback: completed");
     Ok(Json(VkVideoLiveAuthCallbackResponse {
         user_id: identity.user_id,
         user_name: identity.user_name,

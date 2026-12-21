@@ -3,17 +3,17 @@ use std::sync::nonpoison::Mutex;
 use std::time::{Duration, Instant};
 
 use vk_video_live::api;
-use vk_video_live::error::Error as VkError;
+use vk_video_live::error::Error as VkVideoLiveError;
 use vk_video_live::transport::Transport;
 
-use crate::ingress::vk_video_live_auth::{VkTransport, VkVideoLiveAuthService};
+use crate::ingress::vk_video_live_auth::{VkVideoLiveAuthService, VkVideoLiveTransport};
 use domain::actions::platform::{ActionContext, PlatformActionExecutor};
 use domain::error::platform_action::ActionError;
 use model::platform::{PlatformCredentialRepository, PlatformId};
 
 pub const MIN_SEND_INTERVAL: Duration = Duration::from_secs(10);
 
-pub struct VkVideoLiveActionExecutor<R, T = VkTransport>
+pub struct VkVideoLiveActionExecutor<R, T = VkVideoLiveTransport>
 where
     R: PlatformCredentialRepository,
     T: Transport,
@@ -61,7 +61,7 @@ where
             tracing::warn!(
                 platform = self.platform().name(),
                 action = "send_chat_message",
-                "skipped: vk enforces a min interval between chat messages"
+                "skipped: vk video live enforces a min interval between chat messages"
             );
             return Err(ActionError::RateLimited);
         }
@@ -71,24 +71,26 @@ where
             .authorized()
             .await
             .map_err(|e| ActionError::Api(e.to_string()))?
-            .ok_or_else(|| ActionError::Api("vk credentials are not configured".to_string()))?;
+            .ok_or_else(|| {
+                ActionError::Api("vk video live credentials are not configured".to_string())
+            })?;
         let transport = self.auth.transport();
         let channel = api::channel(transport, &auth.bearer, &auth.channel_url)
             .await
-            .map_err(map_vk)?;
+            .map_err(map_vk_video_live)?;
         let stream_id = channel
             .data
             .stream
             .map(|stream| stream.id)
-            .ok_or_else(|| ActionError::Api("vk stream is offline".to_string()))?;
+            .ok_or_else(|| ActionError::Api("vk video live stream is offline".to_string()))?;
 
         api::send_chat_message(transport, &auth.bearer, &auth.channel_url, &stream_id, text)
             .await
-            .map_err(map_vk)
+            .map_err(map_vk_video_live)
     }
 }
 
-fn map_vk(e: VkError) -> ActionError {
+fn map_vk_video_live(e: VkVideoLiveError) -> ActionError {
     let message = e.to_string();
     if message.contains("send_too_fast") {
         tracing::warn!(

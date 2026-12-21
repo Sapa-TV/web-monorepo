@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use vk_video_live::error::Error as VkError;
+use vk_video_live::error::Error as VkVideoLiveError;
 
 use super::*;
 use crate::config::vk_video_live::VkVideoLiveConfig;
@@ -12,11 +12,11 @@ const CHANNEL_OFFLINE: &str = r#"{"data":{"channel":{"id":4242,"url":"test_chann
 
 #[derive(Debug)]
 struct FakeTransport {
-    responses: Mutex<Vec<Result<String, VkError>>>,
+    responses: Mutex<Vec<Result<String, VkVideoLiveError>>>,
 }
 
 impl FakeTransport {
-    fn new(responses: Vec<Result<String, VkError>>) -> Self {
+    fn new(responses: Vec<Result<String, VkVideoLiveError>>) -> Self {
         Self {
             responses: Mutex::new(responses),
         }
@@ -29,15 +29,22 @@ impl Transport for FakeTransport {
         _url: &str,
         _basic_auth: &str,
         _encoded_body: &str,
-    ) -> Result<String, VkError> {
-        Err(VkError::Protocol("unexpected post_form".to_string()))
+    ) -> Result<String, VkVideoLiveError> {
+        Err(VkVideoLiveError::Protocol(
+            "unexpected post_form".to_string(),
+        ))
     }
 
-    async fn get(&self, _url: &str, _bearer: &str) -> Result<String, VkError> {
+    async fn get(&self, _url: &str, _bearer: &str) -> Result<String, VkVideoLiveError> {
         self.responses.lock().remove(0)
     }
 
-    async fn post_json(&self, _url: &str, _bearer: &str, _body: &str) -> Result<String, VkError> {
+    async fn post_json(
+        &self,
+        _url: &str,
+        _bearer: &str,
+        _body: &str,
+    ) -> Result<String, VkVideoLiveError> {
         self.responses.lock().remove(0)
     }
 }
@@ -158,7 +165,7 @@ async fn offline_stream_maps_to_api_error() {
 async fn send_too_fast_response_maps_to_rate_limited() {
     let (executor, _credentials) = executor_with_creds(FakeTransport::new(vec![
         Ok(CHANNEL_ONLINE.to_string()),
-        Err(VkError::Http(
+        Err(VkVideoLiveError::Http(
             "status 400: {\"error\":\"send_too_fast\"}".to_string(),
         )),
     ]))

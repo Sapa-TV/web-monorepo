@@ -4,7 +4,7 @@ use serde_json::json;
 use super::*;
 use crate::config::DEFAULT_CSRF_TTL_SECS;
 
-fn vk_json() -> serde_json::Value {
+fn vk_video_live_json() -> serde_json::Value {
     json!({
         "client_id": "client_id",
         "client_secret": "client_secret",
@@ -16,7 +16,7 @@ fn vk_json() -> serde_json::Value {
 
 #[test]
 fn valid_config_is_accepted() {
-    let config = from_value::<VkVideoLiveConfig>(vk_json()).expect("should deserialize");
+    let config = from_value::<VkVideoLiveConfig>(vk_video_live_json()).expect("should deserialize");
     assert_eq!(config.csrf_ttl_secs, 600);
     assert_eq!(config.client_id, "client_id");
 }
@@ -38,7 +38,7 @@ fn missing_required_field_fails_validation() {
 
 #[test]
 fn zero_ttl_is_rejected() {
-    let value = vk_json();
+    let value = vk_video_live_json();
     let config = VkVideoLiveConfig::build(
         value["client_id"].as_str().unwrap().to_string(),
         value["client_secret"].as_str().unwrap().to_string(),
@@ -54,7 +54,7 @@ fn zero_ttl_is_rejected() {
 
 #[test]
 fn missing_csrf_ttl_defaults_to_600() {
-    let mut value = vk_json();
+    let mut value = vk_video_live_json();
     value
         .as_object_mut()
         .expect("object")
@@ -65,7 +65,7 @@ fn missing_csrf_ttl_defaults_to_600() {
 
 #[test]
 fn empty_required_field_fails_deserialization() {
-    let mut value = vk_json();
+    let mut value = vk_video_live_json();
     value["redirect_uri"] = json!("");
     assert!(from_value::<VkVideoLiveConfig>(value).is_err());
 }

@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use vk_video_live::error::Error as VkError;
+use vk_video_live::error::Error as VkVideoLiveError;
 use vk_video_live::transport::Transport;
 
 use crate::config::vk_video_live::VkVideoLiveConfig;
@@ -15,11 +15,11 @@ type Service = VkVideoLiveAdminAuthService<InMemoryPlatformCredentialRepository,
 
 #[derive(Debug)]
 struct FakeTransport {
-    responses: Mutex<Vec<Result<String, VkError>>>,
+    responses: Mutex<Vec<Result<String, VkVideoLiveError>>>,
 }
 
 impl FakeTransport {
-    fn new(responses: Vec<Result<String, VkError>>) -> Self {
+    fn new(responses: Vec<Result<String, VkVideoLiveError>>) -> Self {
         Self {
             responses: Mutex::new(responses),
         }
@@ -32,15 +32,20 @@ impl Transport for FakeTransport {
         _url: &str,
         _basic_auth: &str,
         _encoded_body: &str,
-    ) -> Result<String, VkError> {
+    ) -> Result<String, VkVideoLiveError> {
         self.responses.lock().unwrap().remove(0)
     }
 
-    async fn get(&self, _url: &str, _bearer: &str) -> Result<String, VkError> {
+    async fn get(&self, _url: &str, _bearer: &str) -> Result<String, VkVideoLiveError> {
         self.responses.lock().unwrap().remove(0)
     }
 
-    async fn post_json(&self, _url: &str, _bearer: &str, _body: &str) -> Result<String, VkError> {
+    async fn post_json(
+        &self,
+        _url: &str,
+        _bearer: &str,
+        _body: &str,
+    ) -> Result<String, VkVideoLiveError> {
         self.responses.lock().unwrap().remove(0)
     }
 }

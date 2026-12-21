@@ -6,7 +6,7 @@ use reqwest::header::{AUTHORIZATION, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use vk_video_live::api;
 use vk_video_live::auth::{OAuthClient, TokenResponse};
-use vk_video_live::error::Error as VkError;
+use vk_video_live::error::Error as VkVideoLiveError;
 use vk_video_live::transport::Transport;
 
 use crate::config::VkVideoLiveConfig;
@@ -18,14 +18,14 @@ use model::platform::{PlatformCredentialRepository, PlatformId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct VkAuthorized {
+pub struct VkVideoLiveAuthorized {
     pub bearer: String,
     pub channel_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
-pub struct VkCreds {
+pub struct VkVideoLiveCreds {
     pub access_token: String,
     pub refresh_token: String,
     pub expires_at: i64,
@@ -37,7 +37,7 @@ pub struct VkCreds {
     _sealed: (),
 }
 
-impl VkCreds {
+impl VkVideoLiveCreds {
     fn from_token(
         token: TokenResponse,
         owner_id: u64,
@@ -65,10 +65,10 @@ struct ChannelIdentity {
     channel_url: String,
 }
 
-pub struct VkTransport {
+pub struct VkVideoLiveTransport {
     http: reqwest::Client,
 }
-impl VkTransport {
+impl VkVideoLiveTransport {
     pub fn new() -> Self {
         Self {
             http: reqwest::Client::builder()
@@ -79,26 +79,30 @@ impl VkTransport {
     }
 }
 
-impl Default for VkTransport {
+impl Default for VkVideoLiveTransport {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl VkTransport {
-    async fn body(method: &str, url: &str, resp: reqwest::Response) -> Result<String, VkError> {
+impl VkVideoLiveTransport {
+    async fn body(
+        method: &str,
+        url: &str,
+        resp: reqwest::Response,
+    ) -> Result<String, VkVideoLiveError> {
         let status = resp.status();
         let text = resp
             .text()
             .await
-            .map_err(|e| VkError::Http(format!("body read: {e}")))?;
+            .map_err(|e| VkVideoLiveError::Http(format!("body read: {e}")))?;
         let redacted = redact_tokens(&text);
         if status.is_success() {
-            tracing::debug!(%method, %url, %status, body = %redacted, "vk api response");
+            tracing::debug!(%method, %url, %status, body = %redacted, "vk video live api response");
             Ok(text)
         } else {
-            tracing::warn!(%method, %url, %status, body = %redacted, "vk api error");
-            Err(VkError::Status(
+            tracing::warn!(%method, %url, %status, body = %redacted, "vk video live api error");
+            Err(VkVideoLiveError::Status(
                 status.as_u16(),
                 format!("{method} {url}: {redacted}"),
             ))
@@ -122,14 +126,14 @@ fn redact_tokens(body: &str) -> String {
     out
 }
 
-impl Transport for VkTransport {
+impl Transport for VkVideoLiveTransport {
     async fn post_form(
         &self,
         url: &str,
         basic_auth: &str,
         encoded_body: &str,
-    ) -> Result<String, VkError> {
-        tracing::info!(url, "vk api post form");
+    ) -> Result<String, VkVideoLiveError> {
+        tracing::info!(url, "vk video live api post form");
         let resp = self
             .http
             .post(url)
@@ -138,24 +142,29 @@ impl Transport for VkTransport {
             .body(encoded_body.to_string())
             .send()
             .await
-            .map_err(|e| VkError::Http(format!("post form: {e}")))?;
+            .map_err(|e| VkVideoLiveError::Http(format!("post form: {e}")))?;
         Self::body("POST", url, resp).await
     }
 
-    async fn get(&self, url: &str, bearer: &str) -> Result<String, VkError> {
-        tracing::info!(url, "vk api get");
+    async fn get(&self, url: &str, bearer: &str) -> Result<String, VkVideoLiveError> {
+        tracing::info!(url, "vk video live api get");
         let resp = self
             .http
             .get(url)
             .header(AUTHORIZATION, bearer)
             .send()
             .await
-            .map_err(|e| VkError::Http(format!("get: {e}")))?;
+            .map_err(|e| VkVideoLiveError::Http(format!("get: {e}")))?;
         Self::body("GET", url, resp).await
     }
 
-    async fn post_json(&self, url: &str, bearer: &str, body: &str) -> Result<String, VkError> {
-        tracing::info!(url, "vk api post json");
+    async fn post_json(
+        &self,
+        url: &str,
+        bearer: &str,
+        body: &str,
+    ) -> Result<String, VkVideoLiveError> {
+        tracing::info!(url, "vk video live api post json");
         let resp = self
             .http
             .post(url)
@@ -164,12 +173,12 @@ impl Transport for VkTransport {
             .body(body.to_string())
             .send()
             .await
-            .map_err(|e| VkError::Http(format!("post json: {e}")))?;
+            .map_err(|e| VkVideoLiveError::Http(format!("post json: {e}")))?;
         Self::body("POST", url, resp).await
     }
 }
 
-pub struct VkVideoLiveAuthService<R, T = VkTransport>
+pub struct VkVideoLiveAuthService<R, T = VkVideoLiveTransport>
 where
     R: PlatformCredentialRepository,
     T: Transport,
@@ -180,7 +189,7 @@ where
     transport: T,
 }
 
-impl<R> VkVideoLiveAuthService<R, VkTransport>
+impl<R> VkVideoLiveAuthService<R, VkVideoLiveTransport>
 where
     R: PlatformCredentialRepository,
 {
@@ -192,7 +201,7 @@ where
             oauth: OAuthClient::new(config.client_id.clone(), config.client_secret.clone()),
             config,
             credentials,
-            transport: VkTransport::new(),
+            transport: VkVideoLiveTransport::new(),
         }
     }
 }
@@ -227,12 +236,12 @@ where
         &self.config.credentials_redirect_uri
     }
 
-    pub async fn load(&self) -> Result<Option<VkCreds>, PlatformError> {
+    pub async fn load(&self) -> Result<Option<VkVideoLiveCreds>, PlatformError> {
         let _guard = self.credentials.lock(PlatformId::VK_VIDEO_LIVE).await;
         self.load_unlocked().await
     }
 
-    async fn load_unlocked(&self) -> Result<Option<VkCreds>, PlatformError> {
+    async fn load_unlocked(&self) -> Result<Option<VkVideoLiveCreds>, PlatformError> {
         let stored = self
             .credentials
             .load_credential_unlocked(PlatformId::VK_VIDEO_LIVE)
@@ -241,24 +250,24 @@ where
         match stored.filter(|s| !s.is_empty()) {
             Some(raw) => serde_json::from_str(&raw)
                 .map(Some)
-                .map_err(|e| PlatformError::Auth(format!("vk creds parse: {e}"))),
+                .map_err(|e| PlatformError::Auth(format!("vk video live creds parse: {e}"))),
             None => Ok(None),
         }
     }
 
-    pub async fn save(&self, creds: &VkCreds) -> Result<(), PlatformError> {
+    pub async fn save(&self, creds: &VkVideoLiveCreds) -> Result<(), PlatformError> {
         let _guard = self.credentials.lock(PlatformId::VK_VIDEO_LIVE).await;
         let raw = serde_json::to_string(creds)
-            .map_err(|e| PlatformError::Auth(format!("vk creds serialize: {e}")))?;
+            .map_err(|e| PlatformError::Auth(format!("vk video live creds serialize: {e}")))?;
         self.credentials
             .save_credential_unlocked(PlatformId::VK_VIDEO_LIVE, &raw)
             .await
             .map_err(|e| PlatformError::Auth(e.to_string()))
     }
 
-    async fn save_rotated_unlocked(&self, creds: &VkCreds) -> Result<(), PlatformError> {
+    async fn save_rotated_unlocked(&self, creds: &VkVideoLiveCreds) -> Result<(), PlatformError> {
         let raw = serde_json::to_string(creds)
-            .map_err(|e| PlatformError::Auth(format!("vk creds serialize: {e}")))?;
+            .map_err(|e| PlatformError::Auth(format!("vk video live creds serialize: {e}")))?;
         self.credentials
             .save_rotated_unlocked(PlatformId::VK_VIDEO_LIVE, &raw)
             .await
@@ -273,18 +282,18 @@ where
             .map_err(|e| PlatformError::Auth(e.to_string()))
     }
 
-    pub async fn complete_connect(&self, code: &str) -> Result<VkCreds, PlatformError> {
-        tracing::info!("vk connect: exchanging code");
+    pub async fn complete_connect(&self, code: &str) -> Result<VkVideoLiveCreds, PlatformError> {
+        tracing::info!("vk video live connect: exchanging code");
         let token = self
             .oauth
             .exchange_code(&self.transport, code, &self.config.credentials_redirect_uri)
             .await
-            .map_err(map_vk)?;
-        tracing::info!("vk connect: token exchanged, resolving channel");
+            .map_err(map_vk_video_live)?;
+        tracing::info!("vk video live connect: token exchanged, resolving channel");
         let creds = self.resolve_creds(token).await?;
         tracing::info!(
             channel_id = creds.channel_id,
-            "vk connect: channel resolved"
+            "vk video live connect: channel resolved"
         );
         self.save(&creds).await?;
         Ok(creds)
@@ -295,7 +304,7 @@ where
             .oauth
             .exchange_code(&self.transport, code, &self.config.redirect_uri)
             .await
-            .map_err(map_vk)?;
+            .map_err(map_vk_video_live)?;
         let identity = self.resolve_channel(&token.access_token).await?;
         Ok(ExchangedToken::new(
             PlatformId::VK_VIDEO_LIVE,
@@ -304,9 +313,9 @@ where
         ))
     }
 
-    async fn resolve_creds(&self, token: TokenResponse) -> Result<VkCreds, PlatformError> {
+    async fn resolve_creds(&self, token: TokenResponse) -> Result<VkVideoLiveCreds, PlatformError> {
         let identity = self.resolve_channel(&token.access_token).await?;
-        Ok(VkCreds::from_token(
+        Ok(VkVideoLiveCreds::from_token(
             token,
             identity.owner_id,
             &identity.owner_nick,
@@ -319,15 +328,13 @@ where
         let bearer = format!("Bearer {access_token}");
         let user = api::current_user(&self.transport, &bearer)
             .await
-            .map_err(map_vk)?;
-        let channel_url = user
-            .data
-            .channel
-            .map(|c| c.url)
-            .ok_or_else(|| PlatformError::Auth("vk account has no channel".to_string()))?;
+            .map_err(map_vk_video_live)?;
+        let channel_url = user.data.channel.map(|c| c.url).ok_or_else(|| {
+            PlatformError::Auth("vk video live account has no channel".to_string())
+        })?;
         let channel = api::channel(&self.transport, &bearer, &channel_url)
             .await
-            .map_err(map_vk)?;
+            .map_err(map_vk_video_live)?;
         let (owner_id, owner_nick) = match channel.data.owner.as_ref() {
             Some(owner) => (owner.id, owner.nick.clone()),
             None => (channel.data.channel.id, channel.data.channel.nick.clone()),
@@ -340,7 +347,7 @@ where
         })
     }
 
-    pub async fn authorized(&self) -> Result<Option<VkAuthorized>, PlatformError> {
+    pub async fn authorized(&self) -> Result<Option<VkVideoLiveAuthorized>, PlatformError> {
         let _guard = self.credentials.lock(PlatformId::VK_VIDEO_LIVE).await;
         let Some(mut creds) = self.load_unlocked().await? else {
             return Ok(None);
@@ -362,7 +369,7 @@ where
             creds.expires_at = Utc::now().timestamp() + token.expires_in as i64;
             self.save_rotated_unlocked(&creds).await?;
         }
-        Ok(Some(VkAuthorized {
+        Ok(Some(VkVideoLiveAuthorized {
             bearer: format!("Bearer {}", creds.access_token),
             channel_url: creds.channel_url,
         }))
@@ -395,21 +402,25 @@ where
     }
 }
 
-fn map_vk(e: VkError) -> PlatformError {
+fn map_vk_video_live(e: VkVideoLiveError) -> PlatformError {
     match e {
-        VkError::Http(m) => PlatformError::Auth(format!("vk oauth: {m}")),
-        other => PlatformError::Auth(format!("vk: {other}")),
+        VkVideoLiveError::Http(m) => PlatformError::Auth(format!("vk video live oauth: {m}")),
+        other => PlatformError::Auth(format!("vk video live: {other}")),
     }
 }
 
-fn map_auth_refresh(e: VkError) -> PlatformError {
+fn map_auth_refresh(e: VkVideoLiveError) -> PlatformError {
     match e {
-        VkError::Http(m) => PlatformError::AuthTransient(format!("vk oauth transport: {m}")),
-        VkError::Status(code, m) if code == 429 || code >= 500 => {
-            PlatformError::AuthTransient(format!("vk oauth status {code}: {m}"))
+        VkVideoLiveError::Http(m) => {
+            PlatformError::AuthTransient(format!("vk video live oauth transport: {m}"))
         }
-        VkError::Status(code, m) => PlatformError::Auth(format!("vk oauth status {code}: {m}")),
-        other => PlatformError::Auth(format!("vk oauth: {other}")),
+        VkVideoLiveError::Status(code, m) if code == 429 || code >= 500 => {
+            PlatformError::AuthTransient(format!("vk video live oauth status {code}: {m}"))
+        }
+        VkVideoLiveError::Status(code, m) => {
+            PlatformError::Auth(format!("vk video live oauth status {code}: {m}"))
+        }
+        other => PlatformError::Auth(format!("vk video live oauth: {other}")),
     }
 }
 

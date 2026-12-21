@@ -1,11 +1,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use http::StatusCode;
-use thiserror::Error;
 use tracing::debug;
 use twitch_oauth2::{CsrfToken, Scope, TwitchToken, UserTokenBuilder};
 
+use crate::admin::auth_error::AdminAuthError;
 use crate::admin::csrf::CsrfStore;
 use crate::config::TwitchConfig;
 use crate::ingress::twitch_auth::INGRESS_SCOPES;
@@ -15,46 +14,19 @@ use model::platform::{PlatformCredentialRepository, PlatformId};
 
 pub use domain::session::exchange::ExchangedToken;
 
-#[derive(Debug, Error)]
-#[non_exhaustive]
-pub enum AdminAuthError {
-    #[error("twitch auth is not configured")]
-    NotConfigured,
-    #[error("csrf state mismatch")]
-    CsrfMismatch,
-    #[error("invalid redirect uri")]
-    InvalidRedirectUri,
-    #[error("token exchange failed")]
-    Exchange,
-    #[error("failed to persist credentials")]
-    Persist,
-}
-
-impl<R> LoginExchange for AdminAuthService<R>
+impl<R> LoginExchange for TwitchAdminAuthService<R>
 where
     R: PlatformCredentialRepository,
 {
     async fn complete_login(&self, code: &str, auth_state: &str) -> Result<ExchangedToken, String> {
-        AdminAuthService::complete_login(self, code, auth_state)
+        TwitchAdminAuthService::complete_login(self, code, auth_state)
             .await
             .map_err(|e| e.to_string())
     }
 }
 
-impl From<AdminAuthError> for StatusCode {
-    fn from(e: AdminAuthError) -> Self {
-        match e {
-            AdminAuthError::NotConfigured => StatusCode::BAD_REQUEST,
-            AdminAuthError::CsrfMismatch => StatusCode::FORBIDDEN,
-            AdminAuthError::InvalidRedirectUri
-            | AdminAuthError::Exchange
-            | AdminAuthError::Persist => StatusCode::INTERNAL_SERVER_ERROR,
-        }
-    }
-}
-
 #[non_exhaustive]
-pub struct AdminAuthService<R>
+pub struct TwitchAdminAuthService<R>
 where
     R: PlatformCredentialRepository,
 {
@@ -63,7 +35,7 @@ where
     credentials: Arc<PlatformCredentialService<R>>,
 }
 
-impl<R> AdminAuthService<R>
+impl<R> TwitchAdminAuthService<R>
 where
     R: PlatformCredentialRepository,
 {
@@ -202,5 +174,5 @@ fn exchanged_of(token: &twitch_oauth2::UserToken) -> ExchangedToken {
 }
 
 #[cfg(test)]
-#[path = "auth.test.rs"]
+#[path = "twitch_auth.test.rs"]
 mod tests;

@@ -5,15 +5,15 @@ use std::time::Duration;
 use vk_video_live::auth::{INGRESS_SCOPES, OAuthClient};
 use vk_video_live::transport::Transport;
 
-use crate::admin::auth::AdminAuthError;
+use crate::admin::auth_error::AdminAuthError;
 use crate::admin::csrf::CsrfStore;
 use crate::config::VkVideoLiveConfig;
 use crate::ingress::platform::{ConnectedIdentity, PlatformAuth};
-use crate::ingress::vk_video_live_auth::{VkTransport, VkVideoLiveAuthService};
+use crate::ingress::vk_video_live_auth::{VkVideoLiveAuthService, VkVideoLiveTransport};
 use domain::session::exchange::{ExchangedToken, LoginExchange};
 use model::platform::PlatformCredentialRepository;
 
-pub struct VkVideoLiveAdminAuthService<R, T = VkTransport>
+pub struct VkVideoLiveAdminAuthService<R, T = VkVideoLiveTransport>
 where
     R: PlatformCredentialRepository,
     T: Transport,
@@ -66,12 +66,14 @@ where
     ) -> Result<ConnectedIdentity, AdminAuthError> {
         let auth = self.auth.as_ref().ok_or(AdminAuthError::NotConfigured)?;
         if !self.csrf.consume(state) {
-            tracing::warn!("vk oauth csrf mismatch or flow never started (state consumed/expired)");
+            tracing::warn!(
+                "vk video live oauth csrf mismatch or flow never started (state consumed/expired)"
+            );
             return Err(AdminAuthError::CsrfMismatch);
         }
         auth.connect(code).await.map_err(|e| {
             tracing::error!(
-                "vk token exchange failed (redirect_uri={}): {e}",
+                "vk video live token exchange failed (redirect_uri={}): {e}",
                 auth.credentials_redirect_uri()
             );
             AdminAuthError::Exchange
@@ -84,11 +86,13 @@ where
             .as_ref()
             .ok_or_else(|| AdminAuthError::NotConfigured.to_string())?;
         if !self.login_csrf.consume(state) {
-            tracing::warn!("vk login csrf mismatch or flow never started (state consumed/expired)");
+            tracing::warn!(
+                "vk video live login csrf mismatch or flow never started (state consumed/expired)"
+            );
             return Err(AdminAuthError::CsrfMismatch.to_string());
         }
         auth.login_identity(code).await.map_err(|e| {
-            tracing::error!("vk login exchange failed: {e}");
+            tracing::error!("vk video live login exchange failed: {e}");
             AdminAuthError::Exchange.to_string()
         })
     }
@@ -121,5 +125,5 @@ where
 }
 
 #[cfg(test)]
-#[path = "vk_auth.test.rs"]
+#[path = "vk_video_live_auth.test.rs"]
 mod tests;

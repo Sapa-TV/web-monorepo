@@ -33,7 +33,7 @@ impl RewardListing {
         }
     }
 
-    fn from_vk(reward: api::RewardInfo, used: &HashSet<String>) -> Self {
+    fn from_vk_video_live(reward: api::RewardInfo, used: &HashSet<String>) -> Self {
         Self {
             used_in_rules: used.contains(&reward.id),
             id: reward.id,
@@ -47,46 +47,46 @@ impl RewardListing {
 }
 
 pub async fn list(state: &AppState) -> Result<Vec<RewardListing>, StatusCode> {
-    let (used, twitch_rewards, vk_rewards) = tokio::join!(
+    let (used, twitch_rewards, vk_video_live_rewards) = tokio::join!(
         state.rule_service.referenced_reward_ids(),
         twitch_rewards(state),
-        vk_rewards(state),
+        vk_video_live_rewards(state),
     );
     let used = used.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let twitch_rewards = twitch_rewards?;
-    let vk_rewards = vk_rewards?;
+    let vk_video_live_rewards = vk_video_live_rewards?;
     let mut listings = twitch_rewards
         .into_iter()
         .map(|reward| RewardListing::from_twitch(reward, &used))
         .collect::<Vec<_>>();
     listings.extend(
-        vk_rewards
+        vk_video_live_rewards
             .into_iter()
-            .map(|reward| RewardListing::from_vk(reward, &used)),
+            .map(|reward| RewardListing::from_vk_video_live(reward, &used)),
     );
     Ok(listings)
 }
 
 async fn twitch_rewards(state: &AppState) -> Result<Vec<CustomReward>, StatusCode> {
-    let Some(twitch) = state.twitch_api.as_ref() else {
+    let Some(twitch) = state.twitch_ingress_auth.as_ref() else {
         return Ok(Vec::new());
     };
     twitch.custom_rewards().await.map_err(|e| e.status_code())
 }
 
-async fn vk_rewards(state: &AppState) -> Result<Vec<api::RewardInfo>, StatusCode> {
-    let Some(vk) = state.vk_api.as_ref() else {
+async fn vk_video_live_rewards(state: &AppState) -> Result<Vec<api::RewardInfo>, StatusCode> {
+    let Some(vk_video_live) = state.vk_video_live_ingress_auth.as_ref() else {
         return Ok(Vec::new());
     };
-    let auth = match vk.authorized().await {
+    let auth = match vk_video_live.authorized().await {
         Ok(Some(auth)) => auth,
         Ok(None) => {
-            tracing::warn!("vk rewards skipped: credentials not configured");
+            tracing::warn!("vk video live rewards skipped: credentials not configured");
             return Ok(Vec::new());
         }
         Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
     };
-    api::rewards(vk.transport(), &auth.bearer, &auth.channel_url)
+    api::rewards(vk_video_live.transport(), &auth.bearer, &auth.channel_url)
         .await
         .map_err(|_| StatusCode::BAD_GATEWAY)
 }

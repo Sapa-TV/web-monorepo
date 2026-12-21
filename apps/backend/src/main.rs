@@ -56,12 +56,12 @@ async fn main() {
 
     let shutdown = CancellationToken::new();
     let twitch_config = config_store.twitch().map(|t| Arc::new(t.clone()));
-    let vk_config = config_store.vk_video_live().map(|t| Arc::new(t.clone()));
+    let vk_video_live_config = config_store.vk_video_live().map(|t| Arc::new(t.clone()));
     let (platforms, build_ingress) = ingress_factory::ingress_factory(
         twitch_config,
-        vk_config,
-        state.twitch_api.clone(),
-        state.vk_api.clone(),
+        vk_video_live_config,
+        state.twitch_ingress_auth.clone(),
+        state.vk_video_live_ingress_auth.clone(),
         Arc::clone(&state.stream_status),
     );
     let supervisor = IngressSupervisor::new(

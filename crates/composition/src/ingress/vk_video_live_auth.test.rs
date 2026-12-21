@@ -18,13 +18,13 @@ struct FakeCall {
 
 #[derive(Debug)]
 struct FakeTransport {
-    responses: Mutex<Vec<Result<String, VkError>>>,
+    responses: Mutex<Vec<Result<String, VkVideoLiveError>>>,
     calls: Arc<Mutex<Vec<FakeCall>>>,
     post_gate: Option<(Arc<Notify>, Arc<Notify>)>,
 }
 
 impl FakeTransport {
-    fn new(responses: Vec<Result<String, VkError>>) -> Self {
+    fn new(responses: Vec<Result<String, VkVideoLiveError>>) -> Self {
         Self {
             responses: Mutex::new(responses),
             calls: Arc::new(Mutex::new(Vec::new())),
@@ -33,7 +33,7 @@ impl FakeTransport {
     }
 
     fn with_post_gate(
-        responses: Vec<Result<String, VkError>>,
+        responses: Vec<Result<String, VkVideoLiveError>>,
         entered: Arc<Notify>,
         release: Arc<Notify>,
     ) -> Self {
@@ -55,7 +55,7 @@ impl Transport for FakeTransport {
         url: &str,
         basic_auth: &str,
         encoded_body: &str,
-    ) -> Result<String, VkError> {
+    ) -> Result<String, VkVideoLiveError> {
         self.calls.lock().unwrap().push(FakeCall {
             url: url.to_string(),
             auth: basic_auth.to_string(),
@@ -68,7 +68,7 @@ impl Transport for FakeTransport {
         self.responses.lock().unwrap().remove(0)
     }
 
-    async fn get(&self, url: &str, bearer: &str) -> Result<String, VkError> {
+    async fn get(&self, url: &str, bearer: &str) -> Result<String, VkVideoLiveError> {
         self.calls.lock().unwrap().push(FakeCall {
             url: url.to_string(),
             auth: bearer.to_string(),
@@ -77,7 +77,12 @@ impl Transport for FakeTransport {
         self.responses.lock().unwrap().remove(0)
     }
 
-    async fn post_json(&self, url: &str, bearer: &str, body: &str) -> Result<String, VkError> {
+    async fn post_json(
+        &self,
+        url: &str,
+        bearer: &str,
+        body: &str,
+    ) -> Result<String, VkVideoLiveError> {
         self.calls.lock().unwrap().push(FakeCall {
             url: url.to_string(),
             auth: bearer.to_string(),
@@ -133,7 +138,7 @@ async fn access_token_returns_fresh_token_without_network() {
     let service =
         VkVideoLiveAuthService::with_transport(config(), Arc::clone(&credentials), transport);
 
-    let mut creds = VkCreds::from_token(
+    let mut creds = VkVideoLiveCreds::from_token(
         serde_json::from_str::<TokenResponse>(TOKEN_JSON).unwrap(),
         1,
         "nick",
@@ -158,7 +163,7 @@ async fn access_token_refreshes_expired_and_rotates_silently() {
     let credentials = credentials();
     let service =
         VkVideoLiveAuthService::with_transport(config(), Arc::clone(&credentials), transport);
-    let mut creds = VkCreds::from_token(
+    let mut creds = VkVideoLiveCreds::from_token(
         serde_json::from_str::<TokenResponse>(TOKEN_JSON).unwrap(),
         1,
         "nick",
@@ -212,7 +217,7 @@ async fn concurrent_expired_authorized_refreshes_once() {
         Arc::clone(&credentials),
         transport,
     ));
-    let mut creds = VkCreds::from_token(
+    let mut creds = VkVideoLiveCreds::from_token(
         serde_json::from_str::<TokenResponse>(TOKEN_JSON).unwrap(),
         1,
         "nick",
@@ -260,7 +265,7 @@ async fn clear_removes_credentials() {
     let service =
         VkVideoLiveAuthService::with_transport(config(), Arc::clone(&credentials), transport);
 
-    let creds = VkCreds::from_token(
+    let creds = VkVideoLiveCreds::from_token(
         serde_json::from_str::<TokenResponse>(TOKEN_JSON).unwrap(),
         1,
         "nick",
@@ -319,7 +324,7 @@ fn redact_tokens_leaves_other_bodies_untouched() {
 #[test]
 fn oauth_server_error_is_retryable() {
     assert!(matches!(
-        map_auth_refresh(VkError::Status(503, "down".into())),
+        map_auth_refresh(VkVideoLiveError::Status(503, "down".into())),
         PlatformError::AuthTransient(_)
     ));
 }
@@ -327,7 +332,7 @@ fn oauth_server_error_is_retryable() {
 #[test]
 fn oauth_invalid_grant_is_terminal() {
     assert!(matches!(
-        map_auth_refresh(VkError::Status(400, "invalid_grant".into())),
+        map_auth_refresh(VkVideoLiveError::Status(400, "invalid_grant".into())),
         PlatformError::Auth(_)
     ));
 }

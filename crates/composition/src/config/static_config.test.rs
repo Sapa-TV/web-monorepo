@@ -96,8 +96,8 @@ fn split_passes_vk_video_live_through() {
     let raw: RawConfig = serde_json::from_str(
         r#"{
             "vk_video_live": {
-                "client_id": "vk-cid",
-                "client_secret": "vk-cs",
+                "client_id": "vk-video-live-cid",
+                "client_secret": "vk-video-live-cs",
                 "redirect_uri": "https://localhost/login-callback/vk-video-live",
                 "credentials_redirect_uri": "https://localhost/creds-callback/vk-video-live",
                 "csrf_ttl_secs": 600
@@ -108,10 +108,10 @@ fn split_passes_vk_video_live_through() {
 
     let (static_cfg, _) = StaticConfig::split(raw);
 
-    let vk = static_cfg.vk_video_live.expect("vk set");
-    assert_eq!(vk.client_id, "vk-cid");
+    let vk_video_live = static_cfg.vk_video_live.expect("vk video live set");
+    assert_eq!(vk_video_live.client_id, "vk-video-live-cid");
     assert_eq!(
-        vk.redirect_uri,
+        vk_video_live.redirect_uri,
         "https://localhost/login-callback/vk-video-live"
     );
     assert!(static_cfg.twitch.is_none());

@@ -22,8 +22,8 @@ pub enum PlatformError {
     Publish(String),
     #[error("twitch api request failed: {0}")]
     TwitchApi(String),
-    #[error("vk api request failed: {0}")]
-    VkApi(String),
+    #[error("vk video live api request failed: {0}")]
+    VkVideoLiveApi(String),
     #[error("cancelled by shutdown")]
     Cancelled,
 }
@@ -40,7 +40,7 @@ impl PlatformError {
             | PlatformError::SinkClosed
             | PlatformError::Publish(_)
             | PlatformError::TwitchApi(_)
-            | PlatformError::VkApi(_)
+            | PlatformError::VkVideoLiveApi(_)
             | PlatformError::Cancelled => StatusCode::BAD_GATEWAY,
         }
     }
@@ -56,7 +56,7 @@ impl PlatformError {
             | PlatformError::SinkClosed
             | PlatformError::Publish(_)
             | PlatformError::TwitchApi(_)
-            | PlatformError::VkApi(_) => true,
+            | PlatformError::VkVideoLiveApi(_) => true,
         }
     }
 }

@@ -3,22 +3,24 @@ use std::sync::Arc;
 use tokio::select;
 use tokio_util::sync::CancellationToken;
 use vk_video_live::api;
-use vk_video_live::error::Error as VkError;
+use vk_video_live::error::Error as VkVideoLiveError;
 use vk_video_live::events;
 use vk_video_live::pubsub::{PUBSUB_URL, PubSub};
 use vk_video_live::transport::Transport;
 
 use crate::ingress::platform::{EventSink, PlatformService};
 use crate::ingress::reconnect::run_with_reconnect;
-use crate::ingress::vk_video_live_auth::{VkTransport, VkVideoLiveAuthService};
+use crate::ingress::vk_video_live_auth::{VkVideoLiveAuthService, VkVideoLiveTransport};
 use crate::stream::StreamStatus;
 use domain::error::ingress::PlatformError;
-use model::consts::ingress::{VK_RECONNECT_INITIAL_DELAY, VK_RECONNECT_MAX_DELAY};
+use model::consts::ingress::{
+    VK_VIDEO_LIVE_RECONNECT_INITIAL_DELAY, VK_VIDEO_LIVE_RECONNECT_MAX_DELAY,
+};
 use model::event::PlatformEvent;
 use model::platform::{Platform, PlatformCredentialRepository, PlatformId};
 
 #[non_exhaustive]
-pub struct VkVideoLivePlatformService<R, T = VkTransport>
+pub struct VkVideoLivePlatformService<R, T = VkVideoLiveTransport>
 where
     R: PlatformCredentialRepository,
     T: Transport,
@@ -54,15 +56,14 @@ where
         sink: EventSink,
         shutdown: &CancellationToken,
     ) -> Result<(), PlatformError> {
-        let auth =
-            self.auth.authorized().await?.ok_or_else(|| {
-                PlatformError::Auth("vk credentials are not configured".to_string())
-            })?;
+        let auth = self.auth.authorized().await?.ok_or_else(|| {
+            PlatformError::Auth("vk video live credentials are not configured".to_string())
+        })?;
         let (channel, ws_token) = tokio::try_join!(
             api::channel(self.auth.transport(), &auth.bearer, &auth.channel_url),
             api::ws_token(self.auth.transport(), &auth.bearer),
         )
-        .map_err(|e| PlatformError::VkApi(e.to_string()))?;
+        .map_err(|e| PlatformError::VkVideoLiveApi(e.to_string()))?;
         self.apply_stream_info(&channel.data.stream);
         let ws_channels = channel.data.channel.web_socket_channels;
         let channels = [
@@ -78,7 +79,7 @@ where
         .filter(|c| !c.is_empty())
         .collect::<Vec<_>>();
         if channels.is_empty() {
-            return Err(PlatformError::VkApi(
+            return Err(PlatformError::VkVideoLiveApi(
                 "no ws channels in channel info".to_string(),
             ));
         }
@@ -104,7 +105,7 @@ where
                 frame = pubsub.next_push() => frame,
             };
             let frame = frame.map_err(map_ws)?;
-            tracing::debug!(%frame, "vk pubsub push");
+            tracing::debug!(%frame, "vk video live pubsub push");
             let parsed =
                 events::parse_push(&frame).map_err(|e| PlatformError::Parse(e.to_string()))?;
             let Some(event) = parsed else {
@@ -137,8 +138,8 @@ where
     async fn run(&self, sink: EventSink, shutdown: CancellationToken) -> Result<(), PlatformError> {
         run_with_reconnect(
             "vk video live",
-            VK_RECONNECT_INITIAL_DELAY,
-            VK_RECONNECT_MAX_DELAY,
+            VK_VIDEO_LIVE_RECONNECT_INITIAL_DELAY,
+            VK_VIDEO_LIVE_RECONNECT_MAX_DELAY,
             &shutdown,
             |token| {
                 let sink = sink.clone();
@@ -178,9 +179,9 @@ fn push_event_from(platform: PlatformId, event: events::PushEvent) -> Option<Pla
     }
 }
 
-fn map_ws(e: VkError) -> PlatformError {
+fn map_ws(e: VkVideoLiveError) -> PlatformError {
     match e {
-        VkError::Http(m) => PlatformError::WebSocket(m),
+        VkVideoLiveError::Http(m) => PlatformError::WebSocket(m),
         other => PlatformError::WebSocket(other.to_string()),
     }
 }

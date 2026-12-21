@@ -4,7 +4,6 @@
 	import IconPlay from "~icons/lucide/play";
 	import IconTwitch from "~icons/lucide/twitch";
 	import IconYoutube from "~icons/lucide/youtube";
-	import IconVk from "~icons/simple-icons/vk";
 </script>
 
 <svelte:head>
@@ -50,14 +49,19 @@
 					Смотреть на Twitch
 				</Button>
 			</div>
-			<div class="tape tape--vk">
+			<div class="tape tape--vk-video-live">
 				<Button
 					variant="brand"
 					href="https://live.vkvideo.ru/sapushka_"
 					target="_blank"
 					rel="noopener"
 				>
-					<IconVk aria-hidden="true" />
+					<img
+						src={asset("icons/vk-video-live-sign-logo.svg")}
+						alt=""
+						aria-hidden="true"
+						class="vk-video-live-logo"
+					/>
 					Смотреть на VK Видео Live
 				</Button>
 			</div>
@@ -227,9 +231,15 @@
 		--brand-ink: var(--twitch-ink);
 	}
 
-	.tape--vk {
-		--brand: var(--vk-brand);
-		--brand-ink: var(--vk-ink);
+	.tape--vk-video-live {
+		--brand: var(--vk-video-live-brand);
+		--brand-ink: var(--vk-video-live-ink);
+	}
+
+	.vk-video-live-logo {
+		width: 1em;
+		height: 1em;
+		flex-shrink: 0;
 	}
 
 	.tape--youtube {

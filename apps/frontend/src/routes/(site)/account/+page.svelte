@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from "svelte";
+	import { asset } from "$app/paths";
 	import { Button } from "@sapa-tv-ru/ui-kit";
 	import type {
 		LinkedPlatformResponse,
@@ -73,7 +74,7 @@
 	<title>Sapa TV | Аккаунт</title>
 	<meta
 		name="description"
-		content="Вход и привязка Twitch и VK к аккаунту Sapa TV"
+		content="Вход и привязка Twitch и VK Видео Live к аккаунту Sapa TV"
 	/>
 </svelte:head>
 
@@ -95,7 +96,7 @@
 			{#if session}
 				<p class="account__muted">
 					{session.is_guest
-						? "Профиль существует без входа. Привяжите Twitch или VK — заявки и подписки переедут в аккаунт."
+						? "Профиль существует без входа. Привяжите Twitch или VK Видео Live — заявки и подписки переедут в аккаунт."
 						: `Профиль #${session.user_id}`}
 				</p>
 			{:else}
@@ -113,7 +114,12 @@
 							{#if provider === "twitch"}
 								<IconTwitch aria-hidden="true" />
 							{:else}
-								<span class="account__vk">VK</span>
+								<img
+									src={asset("icons/vk-video-live-sign-logo.svg")}
+									alt=""
+									aria-hidden="true"
+									class="account__vk_video_live"
+								/>
 							{/if}
 							<div>
 								<strong>{providerLabel(provider)}</strong>
@@ -212,17 +218,12 @@
 		margin: 2px 0 0;
 	}
 
-	.account__vk {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
+	.account__vk_video_live {
+		display: block;
 		width: 24px;
 		height: 24px;
-		border-radius: 5px;
-		background: var(--vk-brand);
-		color: var(--vk-ink);
-		font-size: 11px;
-		font-weight: 800;
+		flex-shrink: 0;
+		object-fit: contain;
 	}
 
 	.account__badge {

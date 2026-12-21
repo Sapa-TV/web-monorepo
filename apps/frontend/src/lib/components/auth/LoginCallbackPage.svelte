@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { asset, resolve } from "$app/paths";
 	import { AuthCard, Button } from "@sapa-tv-ru/ui-kit";
 	import IconTwitch from "~icons/lucide/twitch";
 	import { guardAdmin, GuardStatus } from "#lib/admin/session";
@@ -168,7 +168,12 @@
 				{#if provider === "twitch"}
 					<IconTwitch aria-hidden="true" />
 				{:else}
-					<span class="login__vk">VK</span>
+					<img
+						src={asset("icons/vk-video-live-sign-logo.svg")}
+						alt=""
+						aria-hidden="true"
+						class="login__vk_video_live"
+					/>
 				{/if}
 				{busy ? "Подождите..." : `Войти через ${providerLabel(provider)}`}
 			</Button>
@@ -197,16 +202,11 @@
 		justify-content: center;
 	}
 
-	.login__vk {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
+	.login__vk_video_live {
+		display: block;
 		width: 18px;
 		height: 18px;
-		border-radius: 4px;
-		background: var(--vk-brand);
-		color: var(--vk-ink);
-		font-size: 9px;
-		font-weight: 800;
+		flex-shrink: 0;
+		object-fit: contain;
 	}
 </style>

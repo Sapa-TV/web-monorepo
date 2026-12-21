@@ -1,14 +1,14 @@
 <script lang="ts">
+	import { asset } from "$app/paths";
 	import { api } from "#lib/api";
 	import PlatformCredentialsCard from "#lib/components/admin/platforms/PlatformCredentialsCard.svelte";
 	import IconTwitch from "~icons/lucide/twitch";
-	import IconVideo from "~icons/lucide/video";
 
 	async function startTwitchAuth() {
 		return api.startTwitchAuth();
 	}
 
-	async function startVkAuth() {
+	async function startVkVideoLiveAuth() {
 		return api.startVkVideoLiveAuth();
 	}
 </script>
@@ -33,9 +33,23 @@
 	platform="vk_video_live"
 	title="VK Видео Live"
 	description="Учётка, от имени которой бекенд читает чат канала и пишет в него."
-	startAuth={startVkAuth}
+	startAuth={startVkVideoLiveAuth}
 >
 	{#snippet icon()}
-		<IconVideo aria-hidden="true" />
+		<img
+			src={asset("icons/vk-video-live-sign-logo.svg")}
+			alt=""
+			aria-hidden="true"
+			class="vk-video-live-logo"
+		/>
 	{/snippet}
 </PlatformCredentialsCard>
+
+<style>
+	.vk-video-live-logo {
+		display: block;
+		width: 1em;
+		height: 1em;
+		flex-shrink: 0;
+	}
+</style>

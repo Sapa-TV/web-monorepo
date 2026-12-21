@@ -17,16 +17,16 @@ pub fn start_rule_pipeline(state: &AppState, shutdown: &CancellationToken) {
     let (tx, rx) = mpsc::channel::<ActionEvent>(BUS_CAPACITY);
 
     let mut platform_actions = PlatformActionService::new();
-    if let (Some(config), Some(twitch_api)) = (
+    if let (Some(config), Some(twitch_ingress_auth)) = (
         state.config.twitch().map(|twitch| Arc::new(twitch.clone())),
-        state.twitch_api.clone(),
+        state.twitch_ingress_auth.clone(),
     ) {
         platform_actions =
-            platform_actions.with_twitch(TwitchActionExecutor::new(config, twitch_api));
+            platform_actions.with_twitch(TwitchActionExecutor::new(config, twitch_ingress_auth));
     }
-    if let Some(vk_api) = state.vk_api.clone() {
-        platform_actions =
-            platform_actions.with_vk_video_live(VkVideoLiveActionExecutor::new(vk_api));
+    if let Some(vk_video_live_ingress_auth) = state.vk_video_live_ingress_auth.clone() {
+        platform_actions = platform_actions
+            .with_vk_video_live(VkVideoLiveActionExecutor::new(vk_video_live_ingress_auth));
     }
 
     let executor = Arc::new(ActionExecutor::new(

@@ -87,7 +87,7 @@
 
 	<aside class="chat-sidebar">
 		<button
-			class="chat-vk-btn"
+			class="chat-vk-video-live-btn"
 			type="button"
 			onclick={() =>
 				window.open(
@@ -96,7 +96,7 @@
 				)}
 		>
 			<IconMessageCircle aria-hidden="true" />
-			VK чат
+			VK Видео Live чат
 		</button>
 		<div class="chat-panel">
 			<iframe
@@ -220,7 +220,7 @@
 		gap: 0.6rem;
 	}
 
-	.chat-vk-btn {
+	.chat-vk-video-live-btn {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -240,7 +240,7 @@
 			border-color 0.15s;
 	}
 
-	.chat-vk-btn:hover {
+	.chat-vk-video-live-btn:hover {
 		background-color: var(--secondary-container);
 		border-color: var(--outline);
 	}

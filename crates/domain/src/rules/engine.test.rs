@@ -128,17 +128,17 @@ fn reward_conditions_match_by_id() {
 
 #[test]
 fn reward_conditions_match_by_platform() {
-    let vk_only = RuleConditions::RewardRedemption(RewardConditions::new(
+    let vk_video_live_only = RuleConditions::RewardRedemption(RewardConditions::new(
         Vec::new(),
         Some(PlatformId::VK_VIDEO_LIVE),
     ));
     assert!(!conditions_match(
-        &vk_only,
+        &vk_video_live_only,
         &reward_event().payload,
         PlatformId::TWITCH
     ));
     assert!(conditions_match(
-        &vk_only,
+        &vk_video_live_only,
         &reward_event().payload,
         PlatformId::VK_VIDEO_LIVE
     ));
