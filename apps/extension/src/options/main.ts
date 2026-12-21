@@ -1,11 +1,16 @@
 import { CATALOG_URL_STORAGE_KEY, DEFAULT_CATALOG_URL } from "../config";
+import { IndexedDbCatalogCache } from "../catalog/cache";
 import {
 	catalogHostPermission,
+	catalogIdentity,
 	catalogPermissionToRevoke,
 	normalizeCatalogUrl,
+	resolveCatalogIdentity,
 	resolveCatalogUrl,
 	storedCatalogOverride,
 } from "../settings";
+
+const catalogCache = new IndexedDbCatalogCache();
 
 function requireElement<T extends Element>(
 	selector: string,
@@ -39,6 +44,15 @@ async function removePermission(permission: string | null): Promise<boolean> {
 	}
 }
 
+async function deleteOldCache(cacheKey: string): Promise<boolean> {
+	try {
+		await catalogCache.delete(cacheKey);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 async function refreshFromStorage(): Promise<void> {
 	const stored = await chrome.storage.local.get(CATALOG_URL_STORAGE_KEY);
 	const override = storedCatalogOverride(stored[CATALOG_URL_STORAGE_KEY]);
@@ -53,13 +67,17 @@ async function refreshFromStorage(): Promise<void> {
 
 async function clearCatalogUrl(): Promise<void> {
 	const previousPermission = catalogPermissionToRevoke(activeOverride);
+	const previousIdentity = resolveCatalogIdentity(activeOverride);
 	await chrome.storage.local.remove(CATALOG_URL_STORAGE_KEY);
 	activeOverride = null;
 	input.value = "";
 	const revoked = await removePermission(previousPermission);
-	status.textContent = revoked
-		? `Using the default catalog URL: ${resolveCatalogUrl(null)}`
-		: `Using the default catalog URL: ${resolveCatalogUrl(null)} The previous host permission could not be removed.`;
+	const cleared = await deleteOldCache(previousIdentity.cacheKey);
+	const base = `Using the default catalog URL: ${resolveCatalogUrl(null)}`;
+	status.textContent =
+		revoked && cleared
+			? base
+			: `${base} ${revoked ? "" : "The previous host permission could not be removed. "}${cleared ? "" : "The previous cached catalog could not be removed."}`.trim();
 }
 
 async function saveCatalogUrl(): Promise<void> {
@@ -76,8 +94,8 @@ async function saveCatalogUrl(): Promise<void> {
 		status.textContent = errorMessage(error);
 		return;
 	}
-
-	const permission = catalogHostPermission(normalized);
+	const nextIdentity = catalogIdentity(normalized);
+	const permission = nextIdentity.hostPermission;
 	let granted: boolean;
 	try {
 		granted = await chrome.permissions.request({ origins: [permission] });
@@ -92,6 +110,7 @@ async function saveCatalogUrl(): Promise<void> {
 	}
 
 	const previousPermission = catalogPermissionToRevoke(activeOverride);
+	const previousIdentity = resolveCatalogIdentity(activeOverride);
 	await chrome.storage.local.set({
 		[CATALOG_URL_STORAGE_KEY]: normalized,
 	});
@@ -101,9 +120,17 @@ async function saveCatalogUrl(): Promise<void> {
 		previousPermission === permission
 			? true
 			: await removePermission(previousPermission);
-	status.textContent = revoked
-		? "Custom catalog URL saved."
-		: "Custom catalog URL saved. The previous host permission could not be removed.";
+	const cleared =
+		previousIdentity.cacheKey === nextIdentity.cacheKey
+			? true
+			: await deleteOldCache(previousIdentity.cacheKey);
+	const base = "Custom catalog URL saved.";
+	const warnings = [
+		revoked ? "" : "The previous host permission could not be removed.",
+		cleared ? "" : "The previous cached catalog could not be removed.",
+	].filter(Boolean);
+	status.textContent =
+		warnings.length === 0 ? base : `${base} ${warnings.join(" ")}`;
 }
 
 form.addEventListener("submit", (event) => {

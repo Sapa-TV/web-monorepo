@@ -8,12 +8,15 @@ import {
 } from "./config";
 import {
 	catalogHostPermission,
+	catalogIdentity,
 	catalogPermissionToRevoke,
 	normalizeCatalogUrl,
+	resolveCatalogIdentity,
 	resolveCatalogUrl,
 	storedCatalogOverride,
 } from "./settings";
 import { parseCachedCatalogRecord } from "./catalog/cache";
+import { baseManifest } from "./catalog/fixtures";
 import { createContentCatalog } from "./content/catalog-state";
 
 describe("settings", () => {
@@ -41,6 +44,22 @@ describe("settings", () => {
 		expect(resolveCatalogUrl("https://override.example/a")).toBe(
 			"https://override.example/a",
 		);
+		expect(resolveCatalogUrl("not a url")).toBe(DEFAULT_CATALOG_URL);
+	});
+
+	it("derives URL, host permission and cache key from one identity", () => {
+		const identity = catalogIdentity("http://localhost:3000/api/catalog#x");
+		expect(identity).toEqual({
+			url: "http://localhost:3000/api/catalog",
+			hostPermission: "http://localhost/*",
+			cacheKey: "http://localhost:3000/api/catalog",
+		});
+		expect(
+			catalogIdentity("http://localhost:4000/api/catalog").cacheKey,
+		).not.toBe(identity.cacheKey);
+		expect(
+			resolveCatalogIdentity("https://override.example/archive").hostPermission,
+		).toBe("https://override.example/*");
 	});
 
 	it("builds host match patterns without ports", () => {
@@ -74,46 +93,46 @@ describe("manifest", () => {
 });
 
 describe("catalog cache record", () => {
-	it("parses stored records and rejects invalid values", () => {
+	it("parses records bound to the requested cache key", () => {
 		const bytes = new Uint8Array([1, 2, 3]);
-		expect(parseCachedCatalogRecord({ archive: bytes, etag: '"a"' })).toEqual({
-			archive: bytes,
-			etag: '"a"',
-		});
 		expect(
-			parseCachedCatalogRecord({
-				archive: bytes.slice().buffer,
-				etag: null,
-			}),
+			parseCachedCatalogRecord(
+				{ id: "https://a.test/archive", archive: bytes, etag: '"a"' },
+				"https://a.test/archive",
+			),
+		).toEqual({ archive: bytes, etag: '"a"' });
+		expect(
+			parseCachedCatalogRecord(
+				{
+					id: "https://a.test/archive",
+					archive: bytes.slice().buffer,
+					etag: null,
+				},
+				"https://a.test/archive",
+			),
 		).toEqual({ archive: bytes, etag: null });
+		expect(
+			parseCachedCatalogRecord(
+				{ id: "https://b.test/archive", archive: bytes, etag: null },
+				"https://a.test/archive",
+			),
+		).toBeNull();
 		expect(parseCachedCatalogRecord({ archive: "bad" })).toBeNull();
 		expect(parseCachedCatalogRecord(null)).toBeNull();
 	});
 });
 
 describe("content catalog", () => {
-	it("creates object URLs for delivered assets", () => {
-		const manifestData = {
-			version: "1",
-			emotes: [
-				{
-					code: "Wave",
-					path: "emotes/wave.svg",
-					format: "svg" as const,
-					animated: false,
-					source: "test",
-				},
-			],
-		};
+	it("creates object URLs for delivered assets without archive bytes", () => {
 		const catalog = createContentCatalog(
 			{
 				status: "cached",
 				etag: '"e"',
-				manifest: manifestData,
+				manifest: baseManifest(),
 				assets: new Map([["emotes/wave.svg", new Uint8Array([1])]]),
-				archive: new Uint8Array([1]),
 			},
 			() => "blob:test",
+			() => {},
 		);
 		expect(catalog.status).toBe("cached");
 		expect(catalog.assets.get("emotes/wave.svg")).toEqual({

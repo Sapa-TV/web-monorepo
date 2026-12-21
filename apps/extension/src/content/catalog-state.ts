@@ -11,6 +11,7 @@ export interface ContentCatalog {
 	etag: string | null;
 	manifest: EmoteCatalogManifest;
 	assets: Map<string, ContentCatalogAsset>;
+	dispose(): void;
 }
 
 export function contentTypeForPath(path: string): string {
@@ -26,6 +27,7 @@ export function contentTypeForPath(path: string): string {
 export function createContentCatalog(
 	result: LoadedCatalog,
 	createObjectUrl: (blob: Blob) => string = (blob) => URL.createObjectURL(blob),
+	revokeObjectUrl: (url: string) => void = (url) => URL.revokeObjectURL(url),
 ): ContentCatalog {
 	const assets = new Map<string, ContentCatalogAsset>();
 	for (const [path, bytes] of result.assets) {
@@ -34,10 +36,17 @@ export function createContentCatalog(
 		);
 		assets.set(path, { bytes, url });
 	}
+	let disposed = false;
 	return {
 		status: result.status,
 		etag: result.etag,
 		manifest: result.manifest,
 		assets,
+		dispose: () => {
+			if (disposed) return;
+			disposed = true;
+			for (const asset of assets.values()) revokeObjectUrl(asset.url);
+			assets.clear();
+		},
 	};
 }

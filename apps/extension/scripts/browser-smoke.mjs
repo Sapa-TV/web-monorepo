@@ -12,6 +12,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { strFromU8, unzipSync } from "fflate";
 import { chromium } from "playwright-core";
 
 const extensionRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -61,7 +62,6 @@ function createCatalogFixture(directory) {
 	writeFileSync(
 		join(directory, "manifest.json"),
 		JSON.stringify({
-			version: "browser-smoke",
 			emotes: [
 				{
 					code: "Smoke",
@@ -198,15 +198,6 @@ async function main() {
 		await worker.evaluate(async (catalogUrl) => {
 			await chrome.storage.local.set({ catalogUrl });
 		}, localCatalogUrl);
-
-		await context.addInitScript(() => {
-			window.__sapaCatalogMessages = [];
-			window.addEventListener("message", (event) => {
-				if (event.data && event.data.source === "sapa-extension") {
-					window.__sapaCatalogMessages.push(event.data);
-				}
-			});
-		});
 		await context.route("https://www.twitch.tv/**", async (route) => {
 			await route.fulfill({
 				status: 200,
@@ -219,39 +210,75 @@ async function main() {
 		await page.goto("https://www.twitch.tv/", {
 			waitUntil: "domcontentloaded",
 		});
-		await page.waitForFunction(
-			() =>
-				Array.isArray(window.__sapaCatalogMessages) &&
-				window.__sapaCatalogMessages.length > 0,
-			null,
-			{ timeout: 15_000 },
-		);
-		const messages = await page.evaluate(() => window.__sapaCatalogMessages);
-		const ready = messages.find((message) => message.type === "catalog-ready");
-		if (!ready) {
-			throw new Error(`Catalog did not load: ${JSON.stringify(messages)}`);
+		const record = await worker.evaluate(async (key) => {
+			const deadline = Date.now() + 15_000;
+			while (Date.now() < deadline) {
+				const value = await new Promise((resolveRecord) => {
+					const request = indexedDB.open("sapa-extension", 1);
+					request.onerror = () => resolveRecord(null);
+					request.onupgradeneeded = () => {
+						const db = request.result;
+						if (!db.objectStoreNames.contains("catalog")) {
+							db.createObjectStore("catalog", { keyPath: "id" });
+						}
+					};
+					request.onsuccess = () => {
+						const db = request.result;
+						if (!db.objectStoreNames.contains("catalog")) {
+							db.close();
+							resolveRecord(null);
+							return;
+						}
+						const transaction = db.transaction("catalog", "readonly");
+						const get = transaction.objectStore("catalog").get(key);
+						get.onsuccess = () => {
+							const stored = get.result;
+							db.close();
+							if (!stored) {
+								resolveRecord(null);
+								return;
+							}
+							resolveRecord({
+								id: stored.id,
+								etag: stored.etag,
+								archive: Array.from(new Uint8Array(stored.archive)),
+							});
+						};
+						get.onerror = () => {
+							db.close();
+							resolveRecord(null);
+						};
+					};
+				});
+				if (value !== null && value.id === key) return value;
+				await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+			}
+			return null;
+		}, localCatalogUrl);
+		if (record === null) {
+			throw new Error(
+				"Background did not fetch and cache the catalog for the configured URL.",
+			);
 		}
-		if (ready.status !== "remote") {
-			throw new Error(`Expected remote catalog, got ${ready.status}.`);
+		const files = unzipSync(new Uint8Array(record.archive));
+		const manifestBytes = files["manifest.json"];
+		if (manifestBytes === undefined) {
+			throw new Error("Cached catalog archive has no manifest.json.");
 		}
-		const codes = Array.isArray(ready.manifest?.emotes)
-			? ready.manifest.emotes.map((emote) => emote.code)
+		const manifest = JSON.parse(strFromU8(manifestBytes));
+		const codes = Array.isArray(manifest.emotes)
+			? manifest.emotes.map((emote) => emote.code)
 			: [];
 		if (!codes.includes("Smoke")) {
 			throw new Error(
 				`Catalog manifest has no Smoke emote: ${JSON.stringify(codes)}`,
 			);
 		}
-		if (
-			!Array.isArray(ready.assets) ||
-			!ready.assets.includes("emotes/smoke.svg")
-		) {
-			throw new Error(
-				`Catalog has no smoke asset: ${JSON.stringify(ready.assets)}`,
-			);
+		if (files["emotes/smoke.svg"] === undefined) {
+			throw new Error("Cached catalog archive has no smoke asset.");
 		}
 		process.stdout.write(
-			"Browser smoke passed: background fetched catalog without CORS.\n",
+			"Browser smoke passed: background fetched and cached catalog without CORS.\n",
 		);
 	} finally {
 		if (context) await context.close().catch(() => {});

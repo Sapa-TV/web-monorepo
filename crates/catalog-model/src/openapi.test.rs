@@ -23,6 +23,7 @@ fn contract_has_only_catalog_schemas() {
         [
             "ArchivePath",
             "EmoteCatalogManifest",
+            "EmoteCode",
             "EmoteEntry",
             "EmoteFormat"
         ]
@@ -30,20 +31,33 @@ fn contract_has_only_catalog_schemas() {
 }
 
 #[test]
-fn entry_paths_reference_archive_path_schema() {
+fn schema_carries_runtime_constraints() {
     let spec = serde_json::to_value(crate::openapi()).unwrap();
-    let entry = &spec["components"]["schemas"]["EmoteEntry"];
-    let path = &entry["properties"]["path"];
-    let poster = &entry["properties"]["poster"];
+    let schemas = &spec["components"]["schemas"];
+    let manifest = &schemas["EmoteCatalogManifest"];
+    let entry = &schemas["EmoteEntry"];
+    let code = &schemas["EmoteCode"];
+    let archive_path = &schemas["ArchivePath"];
 
-    assert!(entry["properties"].get("src").is_none());
-    assert_eq!(path["$ref"], json!("#/components/schemas/ArchivePath"));
+    assert!(manifest.get("version").is_none());
+    assert_eq!(manifest["additionalProperties"], json!(false));
+    assert_eq!(manifest["properties"]["emotes"]["maxItems"], json!(512));
+    assert_eq!(entry["additionalProperties"], json!(false));
     assert_eq!(
-        poster["oneOf"][1]["$ref"],
+        entry["properties"]["code"]["$ref"],
+        json!("#/components/schemas/EmoteCode")
+    );
+    assert_eq!(
+        entry["properties"]["path"]["$ref"],
         json!("#/components/schemas/ArchivePath")
     );
-
-    let archive_path = &spec["components"]["schemas"]["ArchivePath"];
+    assert_eq!(
+        entry["properties"]["poster"]["oneOf"][1]["$ref"],
+        json!("#/components/schemas/ArchivePath")
+    );
+    assert_eq!(code["type"], json!("string"));
+    assert!(code.get("minLength").is_none());
+    assert_eq!(code["pattern"], json!("\\S"));
     assert_eq!(archive_path["type"], json!("string"));
     assert!(archive_path["pattern"].is_string());
 }

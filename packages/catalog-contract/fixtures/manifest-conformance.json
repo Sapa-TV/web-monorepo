@@ -1,0 +1,145 @@
+[
+	{
+		"name": "complete manifest",
+		"valid": true,
+		"manifest": {
+			"emotes": [
+				{
+					"code": "Wave",
+					"path": "emotes/wave.svg",
+					"format": "svg",
+					"animated": false,
+					"source": "test"
+				},
+				{
+					"code": "Party",
+					"path": "emotes/party.gif",
+					"poster": "emotes/party.png",
+					"format": "gif",
+					"animated": true,
+					"source": "test",
+					"alt": "Dancing party",
+					"license": "CC0",
+					"attribution": "Sapa TV"
+				}
+			]
+		}
+	},
+	{
+		"name": "null optional fields",
+		"valid": true,
+		"manifest": {
+			"emotes": [
+				{
+					"code": "Wave",
+					"path": "emotes/wave.svg",
+					"format": "svg",
+					"animated": false,
+					"source": "test",
+					"alt": null,
+					"poster": null,
+					"license": null,
+					"attribution": null
+				}
+			]
+		}
+	},
+	{
+		"name": "blank emote code",
+		"valid": false,
+		"manifest": {
+			"emotes": [
+				{
+					"code": "   ",
+					"path": "emotes/wave.svg",
+					"format": "svg",
+					"animated": false,
+					"source": "test"
+				}
+			]
+		}
+	},
+	{
+		"name": "unknown manifest field",
+		"valid": false,
+		"manifest": {
+			"version": "1",
+			"emotes": []
+		}
+	},
+	{
+		"name": "duplicate code",
+		"valid": false,
+		"manifest": {
+			"emotes": [
+				{
+					"code": "Wave",
+					"path": "emotes/wave.svg",
+					"format": "svg",
+					"animated": false,
+					"source": "test"
+				},
+				{
+					"code": "Wave",
+					"path": "emotes/other.svg",
+					"format": "svg",
+					"animated": false,
+					"source": "test"
+				}
+			]
+		}
+	},
+	{
+		"name": "poster collides with another path",
+		"valid": false,
+		"manifest": {
+			"emotes": [
+				{
+					"code": "Wave",
+					"path": "emotes/wave.svg",
+					"format": "svg",
+					"animated": false,
+					"source": "test"
+				},
+				{
+					"code": "Party",
+					"path": "emotes/party.gif",
+					"poster": "emotes/wave.svg",
+					"format": "gif",
+					"animated": true,
+					"source": "test"
+				}
+			]
+		}
+	},
+	{
+		"name": "reserved manifest path",
+		"valid": false,
+		"manifest": {
+			"emotes": [
+				{
+					"code": "Wave",
+					"path": "manifest.json",
+					"format": "svg",
+					"animated": false,
+					"source": "test"
+				}
+			]
+		}
+	},
+	{
+		"name": "unsafe archive path",
+		"valid": false,
+		"manifest": {
+			"emotes": [
+				{
+					"code": "Wave",
+					"path": "../emotes/wave.svg",
+					"format": "svg",
+					"animated": false,
+					"source": "test"
+				}
+			]
+		}
+	}
+]

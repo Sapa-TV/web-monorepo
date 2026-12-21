@@ -39,9 +39,8 @@ impl Drop for TempCatalog {
     }
 }
 
-fn manifest(version: &str, emotes: serde_json::Value) -> Vec<u8> {
+fn manifest(emotes: serde_json::Value) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({
-        "version": version,
         "emotes": emotes,
     }))
     .unwrap()
@@ -51,26 +50,23 @@ fn fixture() -> TempCatalog {
     let catalog = TempCatalog::new();
     catalog.write(
         "manifest.json",
-        &manifest(
-            "2026-12-17",
-            serde_json::json!([
-                {
-                    "code": "Kappa",
-                    "path": "emotes/kappa.svg",
-                    "format": "svg",
-                    "animated": false,
-                    "source": "test"
-                },
-                {
-                    "code": "Party",
-                    "path": "emotes/party.webp",
-                    "format": "webp",
-                    "animated": true,
-                    "source": "test",
-                    "poster": "posters/party.png"
-                }
-            ]),
-        ),
+        &manifest(serde_json::json!([
+            {
+                "code": "Kappa",
+                "path": "emotes/kappa.svg",
+                "format": "svg",
+                "animated": false,
+                "source": "test"
+            },
+            {
+                "code": "Party",
+                "path": "emotes/party.webp",
+                "format": "webp",
+                "animated": true,
+                "source": "test",
+                "poster": "posters/party.png"
+            }
+        ])),
     );
     catalog.write("emotes/kappa.svg", b"<svg id=\"kappa\"/>");
     catalog.write("emotes/party.webp", b"party-bytes");
@@ -114,8 +110,7 @@ fn builds_deterministic_archive_with_root_manifest() {
         ]
     );
     let manifest: EmoteCatalogManifest = serde_json::from_slice(&entries[0].1).unwrap();
-    assert_eq!(manifest.version, "2026-12-17");
-    assert_eq!(manifest.emotes.len(), 2);
+    assert_eq!(manifest.emotes().len(), 2);
     assert_eq!(entries[1].1, b"<svg id=\"kappa\"/>");
 }
 
@@ -124,20 +119,20 @@ fn rejects_duplicate_codes() {
     let catalog = TempCatalog::new();
     catalog.write(
         "manifest.json",
-        &manifest(
-            "v1",
-            serde_json::json!([
-                {"code": "Same", "path": "a.svg", "format": "svg", "animated": false, "source": "test"},
-                {"code": "Same", "path": "b.svg", "format": "svg", "animated": false, "source": "test"}
-            ]),
-        ),
+        &manifest(serde_json::json!([
+            {"code": "Same", "path": "a.svg", "format": "svg", "animated": false, "source": "test"},
+            {"code": "Same", "path": "b.svg", "format": "svg", "animated": false, "source": "test"}
+        ])),
     );
     catalog.write("a.svg", b"a");
     catalog.write("b.svg", b"b");
 
     let error = CatalogArchive::load_from_dir(catalog.path()).unwrap_err();
 
-    assert!(matches!(error, CatalogError::DuplicateCode(code) if code == "Same"));
+    assert!(
+        matches!(error, CatalogError::ManifestJson(_))
+            && error.to_string().contains("duplicate emote code: Same")
+    );
 }
 
 #[test]
@@ -145,19 +140,19 @@ fn rejects_duplicate_paths() {
     let catalog = TempCatalog::new();
     catalog.write(
         "manifest.json",
-        &manifest(
-            "v1",
-            serde_json::json!([
-                {"code": "One", "path": "a.svg", "format": "svg", "animated": false, "source": "test"},
-                {"code": "Two", "path": "a.svg", "format": "svg", "animated": false, "source": "test"}
-            ]),
-        ),
+        &manifest(serde_json::json!([
+            {"code": "One", "path": "a.svg", "format": "svg", "animated": false, "source": "test"},
+            {"code": "Two", "path": "a.svg", "format": "svg", "animated": false, "source": "test"}
+        ])),
     );
     catalog.write("a.svg", b"a");
 
     let error = CatalogArchive::load_from_dir(catalog.path()).unwrap_err();
 
-    assert!(matches!(error, CatalogError::DuplicatePath(path) if path == "a.svg"));
+    assert!(
+        matches!(error, CatalogError::ManifestJson(_))
+            && error.to_string().contains("duplicate archive path: a.svg")
+    );
 }
 
 #[test]
@@ -175,9 +170,7 @@ fn rejects_manifest_path_collision() {
     let catalog = TempCatalog::new();
     catalog.write(
         "manifest.json",
-        &manifest(
-            "v1",
-            serde_json::json!([
+        &manifest(serde_json::json!([
                 {"code": "Manifest", "path": "manifest.json", "format": "svg", "animated": false, "source": "test"}
             ]),
         ),
@@ -185,7 +178,9 @@ fn rejects_manifest_path_collision() {
 
     let error = CatalogArchive::load_from_dir(catalog.path()).unwrap_err();
 
-    assert!(matches!(error, CatalogError::ReservedPath(path) if path == "manifest.json"));
+    assert!(
+        matches!(error, CatalogError::ManifestJson(_)) && error.to_string().contains("manifest")
+    );
 }
 
 #[test]
@@ -193,18 +188,15 @@ fn rejects_empty_code_and_invalid_manifest() {
     let catalog = TempCatalog::new();
     catalog.write(
         "manifest.json",
-        &manifest(
-            "v1",
-            serde_json::json!([
-                {"code": "", "path": "a.svg", "format": "svg", "animated": false, "source": "test"}
-            ]),
-        ),
+        &manifest(serde_json::json!([
+            {"code": "", "path": "a.svg", "format": "svg", "animated": false, "source": "test"}
+        ])),
     );
     catalog.write("a.svg", b"a");
 
     assert!(matches!(
         CatalogArchive::load_from_dir(catalog.path()).unwrap_err(),
-        CatalogError::EmptyCode
+        CatalogError::ManifestJson(_)
     ));
 
     catalog.write("manifest.json", b"{not json");

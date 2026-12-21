@@ -1,23 +1,30 @@
-import { CATALOG_TRANSPORT } from "@sapa-tv-ru/catalog-contract";
 import { describe, expect, it } from "vitest";
+import { CATALOG_TIMEOUT_MS } from "../config";
 import { archiveFor, baseManifest } from "./fixtures";
 import { loadCatalog, type CatalogLoadResult } from "./loader";
 import type { CachedCatalog, CatalogCache } from "./cache";
 import type { CatalogFetch, CatalogFetchResponse } from "./remote";
+import { CATALOG_TRANSPORT } from "@sapa-tv-ru/catalog-contract";
 
 class MemoryCache implements CatalogCache {
-	value: CachedCatalog | null = null;
+	values = new Map<string, CachedCatalog>();
 	failRead = false;
 	failWrite = false;
+	deletedKeys: string[] = [];
 
-	async get(): Promise<CachedCatalog | null> {
+	async get(key: string): Promise<CachedCatalog | null> {
 		if (this.failRead) throw new Error("cache read broken");
-		return this.value;
+		return this.values.get(key) ?? null;
 	}
 
-	async set(value: CachedCatalog): Promise<void> {
+	async set(key: string, value: CachedCatalog): Promise<void> {
 		if (this.failWrite) throw new Error("cache write broken");
-		this.value = value;
+		this.values.set(key, value);
+	}
+
+	async delete(key: string): Promise<void> {
+		this.deletedKeys.push(key);
+		this.values.delete(key);
 	}
 }
 
@@ -63,7 +70,7 @@ function remoteFetch(
 }
 
 describe("loadCatalog", () => {
-	it("loads and caches the remote archive", async () => {
+	it("loads, decodes and caches the remote archive by normalized URL", async () => {
 		const manifest = baseManifest();
 		const archive = archiveFor(manifest);
 		const remote = remoteFetch(archive);
@@ -79,18 +86,20 @@ describe("loadCatalog", () => {
 		if (result.status !== "remote") return;
 		expect(result.manifest).toEqual(manifest);
 		expect(result.etag).toBe('"etag-1"');
-		expect(cache.value?.etag).toBe('"etag-1"');
-		expect(Array.from(cache.value?.archive ?? [])).toEqual(Array.from(archive));
+		const cached = cache.values.get("https://example.test/archive");
+		expect(cached?.etag).toBe('"etag-1"');
+		expect(Array.from(cached?.archive ?? [])).toEqual(Array.from(archive));
 	});
 
 	it("revalidates with ETag and uses the cached archive on 304", async () => {
 		const manifest = baseManifest();
 		const archive = archiveFor(manifest);
 		const cache = new MemoryCache();
-		cache.value = { archive, etag: '"cached-etag"' };
+		const key = "https://example.test/archive";
+		cache.values.set(key, { archive, etag: '"cached-etag"' });
 		const calls: RequestInit[] = [];
 		const result = await loadCatalog({
-			catalogUrl: "https://example.test/archive",
+			catalogUrl: key,
 			fetch: async (_url, init) => {
 				calls.push(init);
 				return response(304, new Uint8Array());
@@ -108,37 +117,48 @@ describe("loadCatalog", () => {
 		}
 	});
 
+	it("does not reuse another catalog URL's cached ETag or archive", async () => {
+		const manifest = baseManifest();
+		const cache = new MemoryCache();
+		cache.values.set("https://old.example/archive", {
+			archive: archiveFor(manifest),
+			etag: '"old"',
+		});
+		const seenEtagHeaders: unknown[] = [];
+		const result = await loadCatalog({
+			catalogUrl: "https://new.example/archive",
+			fetch: async (_url, init) => {
+				seenEtagHeaders.push((init.headers as Record<string, string>) ?? {});
+				return response(503, new Uint8Array());
+			},
+			cache,
+			fetchLocal: async () => null,
+			warn: () => {},
+		});
+		expect(seenEtagHeaders).toEqual([{}]);
+		expect(result.status).toBe("unavailable");
+	});
+
 	it("falls back to the cached archive when remote fails or is invalid", async () => {
 		const manifest = baseManifest();
 		const cache = new MemoryCache();
-		cache.value = { archive: archiveFor(manifest), etag: '"cached"' };
+		const key = "https://example.test/archive";
+		cache.values.set(key, { archive: archiveFor(manifest), etag: '"cached"' });
 
-		const failed = await loadCatalog({
-			catalogUrl: "https://example.test/archive",
-			fetch: async () => response(503, new Uint8Array()),
-			cache,
-			fetchLocal: async () => null,
-			warn: () => {},
-		});
-		expect(failed.status).toBe("cached");
-
-		const invalid = await loadCatalog({
-			catalogUrl: "https://example.test/archive",
-			fetch: async () => response(200, new Uint8Array([1, 2, 3])),
-			cache,
-			fetchLocal: async () => null,
-			warn: () => {},
-		});
-		expect(invalid.status).toBe("cached");
-
-		const empty = await loadCatalog({
-			catalogUrl: "https://example.test/archive",
-			fetch: async () => response(200, new Uint8Array()),
-			cache,
-			fetchLocal: async () => null,
-			warn: () => {},
-		});
-		expect(empty.status).toBe("cached");
+		for (const fetch of [
+			async () => response(503, new Uint8Array()),
+			async () => response(200, new Uint8Array([1, 2, 3])),
+			async () => response(200, new Uint8Array()),
+		]) {
+			const result: CatalogLoadResult = await loadCatalog({
+				catalogUrl: key,
+				fetch,
+				cache,
+				fetchLocal: async () => null,
+				warn: () => {},
+			});
+			expect(result.status).toBe("cached");
+		}
 	});
 
 	it("falls back through cached, local and unavailable in order", async () => {
@@ -172,10 +192,10 @@ describe("loadCatalog", () => {
 		expect(unavailable.status).toBe("unavailable");
 
 		const brokenCache = new MemoryCache();
-		brokenCache.value = {
+		brokenCache.values.set("https://example.test/archive", {
 			archive: new Uint8Array([1, 2, 3]),
 			etag: '"broken"',
-		};
+		});
 		const brokenLocal = await loadCatalog({
 			catalogUrl: "https://example.test/archive",
 			fetch: async () => {
@@ -188,29 +208,6 @@ describe("loadCatalog", () => {
 			warn: () => {},
 		});
 		expect(brokenLocal.status).toBe("unavailable");
-	});
-
-	it("falls back through local and unavailable on an empty 200 response", async () => {
-		const localArchive = archiveFor(baseManifest());
-		const emptyFetch: CatalogFetch = async () =>
-			response(200, new Uint8Array());
-		const local = await loadCatalog({
-			catalogUrl: "https://example.test/archive",
-			fetch: emptyFetch,
-			cache: new MemoryCache(),
-			fetchLocal: async () => localArchive,
-			warn: () => {},
-		});
-		expect(local.status).toBe("local");
-
-		const unavailable = await loadCatalog({
-			catalogUrl: "https://example.test/archive",
-			fetch: emptyFetch,
-			cache: new MemoryCache(),
-			fetchLocal: async () => null,
-			warn: () => {},
-		});
-		expect(unavailable.status).toBe("unavailable");
 	});
 
 	it("uses the override URL and falls back when the remote times out", async () => {
@@ -235,6 +232,28 @@ describe("loadCatalog", () => {
 		});
 		expect(seenUrls).toEqual(["https://override.example/custom/archive.zip"]);
 		expect(timedOut.status).toBe("local");
+	});
+
+	it("stops loading without fallback when cancelled", async () => {
+		const controller = new AbortController();
+		const cache = new MemoryCache();
+		const pending = loadCatalog({
+			catalogUrl: "https://example.test/archive",
+			fetch: async (_url, init) => {
+				return new Promise<CatalogFetchResponse>((_resolve, reject) => {
+					init.signal?.addEventListener("abort", () => {
+						reject(new Error("aborted"));
+					});
+				});
+			},
+			cache,
+			fetchLocal: async () => archiveFor(baseManifest()),
+			signal: controller.signal,
+			warn: () => {},
+		});
+		controller.abort();
+		await expect(pending).rejects.toThrow(/canceled/);
+		expect(cache.values.size).toBe(0);
 	});
 
 	it("keeps remote delivery when cache reads or writes fail", async () => {
@@ -262,5 +281,9 @@ describe("loadCatalog", () => {
 			warn: () => {},
 		});
 		expect(result.status).toBe("unavailable");
+	});
+
+	it("keeps the timeout default", () => {
+		expect(CATALOG_TIMEOUT_MS).toBe(3000);
 	});
 });

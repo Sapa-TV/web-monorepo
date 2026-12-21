@@ -1,15 +1,19 @@
 # Extension
 
 Manifest V3 extension for Twitch content scripts. The background service worker
-is the only part that downloads the emote catalog.
+is the only part that downloads, decodes and validates the emote catalog.
 
-## Catalog transport
+## Catalog contract and transport
 
-The shared protocol lives in `crates/catalog-model/src/transport.rs` and is
-generated into `@sapa-tv-ru/catalog-contract` as `CATALOG_TRANSPORT`. The
-endpoint returns a ZIP archive with `manifest.json` at the archive root and all
+The shared contract lives in `crates/catalog-model`. It generates the catalog
+OpenAPI schema, TypeScript types, JSON Schema runtime parser, limits and
+compatibility policy into `@sapa-tv-ru/catalog-contract`. The backend and the
+extension use the same manifest and archive limits.
+
+The transport is a ZIP archive with `manifest.json` at the archive root and all
 asset paths relative to that root. The backend serves it at
-`GET /api/catalog/archive`.
+`GET /api/catalog/archive`. The manifest has no separate version field:
+compatibility is defined by the transport version and contract package.
 
 ## Catalog URL
 
@@ -18,12 +22,23 @@ The options page stores `catalogUrl` in `chrome.storage.local`. A custom origin
 needs its host permission, so the options page requests
 `optional_host_permissions` on save.
 
-## Fallbacks
+A normalized catalog URL defines one identity: request URL, host permission and
+cache key. Changing the URL cancels an in-flight load for the old URL and
+removes its cached archive.
+
+## Loading and delivery
 
 The background service worker loads the catalog in this order: remote archive,
 cached archive, bundled local archive, unavailable. The remote request has a
 3000 ms timeout and sends `If-None-Match` when a cached ETag exists. Cache
-entries live in IndexedDB.
+entries live in IndexedDB keyed by catalog URL.
+
+The archive is decoded once in the background. The manifest is validated by the
+contract parser, archive entries are bounded by contract limits, and only
+referenced files are accepted. Content receives the validated manifest and asset
+bytes over the extension port; it never receives archive bytes. Asset transfers
+acknowledge each chunk, have a timeout, and revoke object URLs when the catalog
+is replaced or the page unloads.
 
 The local archive is optional. Put it at `public/catalog/archive.zip` to include
 it in the build. It uses the same ZIP format and manifest as the remote archive.
@@ -36,9 +51,9 @@ pnpm --filter extension test:browser
 
 The smoke test builds the extension, starts the backend with a temporary catalog
 and without `CORS_ORIGINS`, opens unpacked Chromium, loads a Twitch page and
-checks that the content script received the remote catalog through the
-background worker. It adds `http://127.0.0.1/*` to the copied manifest so the
-local backend can be reached without an interactive permission prompt.
+checks that the background worker fetched and cached the remote catalog for the
+configured URL. It adds `http://127.0.0.1/*` to the copied manifest so the local
+backend can be reached without an interactive permission prompt.
 
 Install Playwright Chromium once before the first run:
 

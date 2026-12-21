@@ -11,7 +11,6 @@ export interface LoadedCatalog {
 	status: AvailableCatalogStatus;
 	manifest: EmoteCatalogManifest;
 	assets: Map<string, Uint8Array>;
-	archive: Uint8Array;
 	etag: string | null;
 }
 
@@ -28,11 +27,20 @@ export interface LoadCatalogDependencies {
 	cache: CatalogCache;
 	fetchLocal: () => Promise<Uint8Array | null>;
 	timeoutMs?: number;
+	signal?: AbortSignal;
 	warn?: (message: string) => void;
 }
 
 function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+function canceledError(): Error {
+	return new Error("Catalog load was canceled.");
+}
+
+function throwIfAborted(signal: AbortSignal | undefined): void {
+	if (signal?.aborted) throw canceledError();
 }
 
 export async function loadCatalog(
@@ -41,11 +49,15 @@ export async function loadCatalog(
 	const warn =
 		dependencies.warn ?? ((message: string) => console.warn(message));
 	const failures: string[] = [];
+	const { signal } = dependencies;
+	throwIfAborted(signal);
 
 	let cached: CachedCatalog | null = null;
 	try {
-		cached = await dependencies.cache.get();
+		cached = await dependencies.cache.get(dependencies.catalogUrl);
+		throwIfAborted(signal);
 	} catch (error) {
+		if (signal?.aborted) throw canceledError();
 		const message = `catalog cache read failed: ${errorMessage(error)}`;
 		failures.push(message);
 		warn(message);
@@ -57,25 +69,28 @@ export async function loadCatalog(
 			fetch: dependencies.fetch,
 			etag: cached?.etag ?? null,
 			timeoutMs: dependencies.timeoutMs ?? CATALOG_TIMEOUT_MS,
+			signal,
 		});
+		throwIfAborted(signal);
 		if (remote.kind === "not-modified") {
 			if (cached === null) {
 				throw new Error(
 					"Catalog server returned 304 without a cached archive.",
 				);
 			}
-			const decoded = decodeCatalogArchive(cached.archive);
+			const decoded = await decodeCatalogArchive(cached.archive);
+			throwIfAborted(signal);
 			return {
 				status: "cached",
 				manifest: decoded.manifest,
 				assets: decoded.assets,
-				archive: cached.archive,
 				etag: cached.etag ?? remote.etag,
 			};
 		}
-		const decoded = decodeCatalogArchive(remote.archive);
+		const decoded = await decodeCatalogArchive(remote.archive);
+		throwIfAborted(signal);
 		try {
-			await dependencies.cache.set({
+			await dependencies.cache.set(dependencies.catalogUrl, {
 				archive: remote.archive,
 				etag: remote.etag,
 			});
@@ -84,14 +99,15 @@ export async function loadCatalog(
 			failures.push(message);
 			warn(message);
 		}
+		throwIfAborted(signal);
 		return {
 			status: "remote",
 			manifest: decoded.manifest,
 			assets: decoded.assets,
-			archive: remote.archive,
 			etag: remote.etag,
 		};
 	} catch (error) {
+		if (signal?.aborted) throw canceledError();
 		const message = `catalog remote source failed: ${errorMessage(error)}`;
 		failures.push(message);
 		warn(message);
@@ -99,15 +115,16 @@ export async function loadCatalog(
 
 	if (cached !== null) {
 		try {
-			const decoded = decodeCatalogArchive(cached.archive);
+			const decoded = await decodeCatalogArchive(cached.archive);
+			throwIfAborted(signal);
 			return {
 				status: "cached",
 				manifest: decoded.manifest,
 				assets: decoded.assets,
-				archive: cached.archive,
 				etag: cached.etag,
 			};
 		} catch (error) {
+			if (signal?.aborted) throw canceledError();
 			const message = `catalog cached source failed: ${errorMessage(error)}`;
 			failures.push(message);
 			warn(message);
@@ -116,18 +133,20 @@ export async function loadCatalog(
 
 	try {
 		const localArchive = await dependencies.fetchLocal();
+		throwIfAborted(signal);
 		if (localArchive !== null) {
-			const decoded = decodeCatalogArchive(localArchive);
+			const decoded = await decodeCatalogArchive(localArchive);
+			throwIfAborted(signal);
 			return {
 				status: "local",
 				manifest: decoded.manifest,
 				assets: decoded.assets,
-				archive: localArchive,
 				etag: null,
 			};
 		}
 		failures.push("catalog local source is not bundled");
 	} catch (error) {
+		if (signal?.aborted) throw canceledError();
 		const message = `catalog local source failed: ${errorMessage(error)}`;
 		failures.push(message);
 		warn(message);

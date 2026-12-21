@@ -4,6 +4,12 @@ import {
 	TWITCH_HOST_PERMISSION,
 } from "./config";
 
+export interface CatalogIdentity {
+	url: string;
+	hostPermission: string;
+	cacheKey: string;
+}
+
 export function normalizeCatalogUrl(input: string): string {
 	const trimmed = input.trim();
 	let url: URL;
@@ -19,9 +25,19 @@ export function normalizeCatalogUrl(input: string): string {
 	return url.toString();
 }
 
+export function catalogIdentity(url: string): CatalogIdentity {
+	const normalized = normalizeCatalogUrl(url);
+	const parsed = new URL(normalized);
+	const hostPermission = `${parsed.protocol}//${parsed.hostname}/*`;
+	return {
+		url: normalized,
+		hostPermission,
+		cacheKey: normalized,
+	};
+}
+
 export function catalogHostPermission(url: string): string {
-	const parsed = new URL(normalizeCatalogUrl(url));
-	return `${parsed.protocol}//${parsed.hostname}/*`;
+	return catalogIdentity(url).hostPermission;
 }
 
 export function storedCatalogOverride(value: unknown): string | null {
@@ -30,8 +46,17 @@ export function storedCatalogOverride(value: unknown): string | null {
 	return trimmed === "" ? null : trimmed;
 }
 
+export function resolveCatalogIdentity(storedValue: unknown): CatalogIdentity {
+	const override = storedCatalogOverride(storedValue);
+	try {
+		return catalogIdentity(override ?? DEFAULT_CATALOG_URL);
+	} catch {
+		return catalogIdentity(DEFAULT_CATALOG_URL);
+	}
+}
+
 export function resolveCatalogUrl(storedValue: unknown): string {
-	return storedCatalogOverride(storedValue) ?? DEFAULT_CATALOG_URL;
+	return resolveCatalogIdentity(storedValue).url;
 }
 
 export function catalogPermissionToRevoke(previousUrl: unknown): string | null {

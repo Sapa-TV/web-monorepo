@@ -28,12 +28,14 @@ function response(
 	status: number,
 	body: Uint8Array,
 	headers: Record<string, string> = {},
+	bodyStream?: ReadableStream<Uint8Array>,
 ): CatalogFetchResponse {
 	const allHeaders = catalogHeaders(status, headers);
 	return {
 		status,
 		ok: status >= 200 && status < 300,
 		headers: { get: (name) => allHeaders[name.toLowerCase()] ?? null },
+		body: bodyStream,
 		arrayBuffer: async () =>
 			body.buffer.slice(
 				body.byteOffset,
@@ -152,6 +154,34 @@ describe("fetchRemoteArchive", () => {
 		).rejects.toThrow(/media type/);
 	});
 
+	it("rejects bodies above the archive limit before full allocation", async () => {
+		await expect(
+			fetchRemoteArchive({
+				url: "https://example.test/archive",
+				etag: null,
+				maxArchiveBytes: 4,
+				fetch: async () =>
+					response(200, new Uint8Array([1]), { "content-length": "5" }),
+			}),
+		).rejects.toThrow(/exceeds 4 bytes/);
+
+		const stream = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new Uint8Array([1, 2, 3]));
+				controller.enqueue(new Uint8Array([4, 5, 6]));
+				controller.close();
+			},
+		});
+		await expect(
+			fetchRemoteArchive({
+				url: "https://example.test/archive",
+				etag: null,
+				maxArchiveBytes: 4,
+				fetch: async () => response(200, new Uint8Array([1]), {}, stream),
+			}),
+		).rejects.toThrow(/exceeds 4 bytes/);
+	});
+
 	it("rejects HTTP errors and invalid URLs", async () => {
 		await expect(
 			fetchRemoteArchive({
@@ -193,5 +223,23 @@ describe("fetchRemoteArchive", () => {
 				fetch,
 			}),
 		).rejects.toThrow(/timed out after 20 ms/);
+	});
+
+	it("reports an external cancellation separately from timeout", async () => {
+		const controller = new AbortController();
+		const fetch = (_url: string, init: RequestInit) =>
+			new Promise<CatalogFetchResponse>((_resolve, reject) => {
+				init.signal?.addEventListener("abort", () => {
+					reject(new Error("aborted"));
+				});
+			});
+		const pending = fetchRemoteArchive({
+			url: "https://example.test/archive",
+			etag: null,
+			signal: controller.signal,
+			fetch,
+		});
+		controller.abort();
+		await expect(pending).rejects.toThrow(/canceled/);
 	});
 });

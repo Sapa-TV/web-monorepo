@@ -27,7 +27,6 @@ impl TempCatalog {
         fs::write(
             dir.join("manifest.json"),
             br#"{
-                "version": "2026-12-17",
                 "emotes": [{
                     "code": "Kappa",
                     "path": "emotes/kappa.svg",

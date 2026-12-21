@@ -14,7 +14,6 @@ export function zipEntries(
 
 export function baseManifest(): EmoteCatalogManifest {
 	return {
-		version: "test-1",
 		emotes: [
 			{
 				code: "Wave",

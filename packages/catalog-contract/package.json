@@ -1,7 +1,7 @@
 {
 	"name": "@sapa-tv-ru/catalog-contract",
 	"version": "0.1.0",
-	"description": "TypeScript types for the emote catalog archive manifest.",
+	"description": "Runtime contract for the emote catalog archive manifest.",
 	"keywords": [],
 	"author": "Th0rN13",
 	"license": "MIT",
@@ -9,11 +9,14 @@
 	"scripts": {
 		"build": "node ./scripts/generate.mjs",
 		"check": "tsc --noEmit",
-		"check:generated": "node ./scripts/generate.mjs --check"
+		"check:generated": "node ./scripts/generate.mjs --check",
+		"test": "vitest run"
 	},
 	"devDependencies": {
+		"ajv": "^8.20.0",
 		"swagger-typescript-api": "^13.12.6",
-		"typescript": "^6.0.3"
+		"typescript": "^6.0.3",
+		"vitest": "^4.1.8"
 	},
 	"types": "./src/index.ts",
 	"exports": {

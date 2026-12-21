@@ -10,22 +10,26 @@ export type ArchivePath = string;
 
 /** Manifest stored at the root of the catalog archive. */
 export interface EmoteCatalogManifest {
-  /** Emote entries with paths relative to the archive root. */
+  /** @maxItems 512 */
   emotes: EmoteEntry[];
-  version: string;
 }
+
+/**
+ * Emote code shown in chat. It must contain a non-whitespace character.
+ * @pattern \S
+ */
+export type EmoteCode = string;
 
 export interface EmoteEntry {
   alt?: string | null;
   animated: boolean;
   attribution?: string | null;
-  code: string;
-  /** Canonical image format, independent of the path extension. */
+  /** Emote code shown in chat. It must contain a non-whitespace character. */
+  code: EmoteCode;
   format: EmoteFormat;
   license?: string | null;
-  /** Path to the emote image inside the archive. */
+  /** Path of a file inside the catalog archive, relative to the archive root. */
   path: ArchivePath;
-  /** Optional path to the poster image inside the archive. */
   poster?: null | ArchivePath;
   source: string;
 }

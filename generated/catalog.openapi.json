@@ -20,7 +20,6 @@
         "type": "object",
         "description": "Manifest stored at the root of the catalog archive.",
         "required": [
-          "version",
           "emotes"
         ],
         "properties": {
@@ -29,12 +28,15 @@
             "items": {
               "$ref": "#/components/schemas/EmoteEntry"
             },
-            "description": "Emote entries with paths relative to the archive root."
-          },
-          "version": {
-            "type": "string"
+            "maxItems": 512
           }
-        }
+        },
+        "additionalProperties": false
+      },
+      "EmoteCode": {
+        "type": "string",
+        "description": "Emote code shown in chat. It must contain a non-whitespace character.",
+        "pattern": "\\S"
       },
       "EmoteEntry": {
         "type": "object",
@@ -62,11 +64,10 @@
             ]
           },
           "code": {
-            "type": "string"
+            "$ref": "#/components/schemas/EmoteCode"
           },
           "format": {
-            "$ref": "#/components/schemas/EmoteFormat",
-            "description": "Canonical image format, independent of the path extension."
+            "$ref": "#/components/schemas/EmoteFormat"
           },
           "license": {
             "type": [
@@ -75,8 +76,7 @@
             ]
           },
           "path": {
-            "$ref": "#/components/schemas/ArchivePath",
-            "description": "Path to the emote image inside the archive."
+            "$ref": "#/components/schemas/ArchivePath"
           },
           "poster": {
             "oneOf": [
@@ -84,15 +84,15 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/ArchivePath",
-                "description": "Optional path to the poster image inside the archive."
+                "$ref": "#/components/schemas/ArchivePath"
               }
             ]
           },
           "source": {
             "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "EmoteFormat": {
         "type": "string",

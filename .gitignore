@@ -1,5 +1,7 @@
 /target/
 /.cargo/config.toml
+/.turbo/
+**/.turbo/
 /**/node_modules/
 /db/
 .env

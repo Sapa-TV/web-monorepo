@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io::{self, Cursor, Write};
-use std::iter::once;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -10,7 +10,9 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
 use catalog_model::catalog::EmoteCatalogManifest;
-use catalog_model::transport::MANIFEST_PATH;
+use catalog_model::transport::{
+    MANIFEST_PATH, MAX_ARCHIVE_BYTES, MAX_ASSET_BYTES, MAX_MANIFEST_BYTES, MAX_UNCOMPRESSED_BYTES,
+};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use zip::result::ZipError;
@@ -31,16 +33,10 @@ pub enum CatalogError {
         #[source]
         source: io::Error,
     },
+    #[error("catalog manifest exceeds {MAX_MANIFEST_BYTES} bytes")]
+    ManifestTooLarge,
     #[error("invalid catalog manifest: {0}")]
     ManifestJson(#[from] serde_json::Error),
-    #[error("catalog manifest has an empty emote code")]
-    EmptyCode,
-    #[error("catalog manifest has duplicate emote code: {0}")]
-    DuplicateCode(String),
-    #[error("catalog manifest has duplicate archive path: {0}")]
-    DuplicatePath(String),
-    #[error("catalog archive path is reserved for the manifest: {0}")]
-    ReservedPath(String),
     #[error("failed to read catalog asset {asset} at {path}: {source}")]
     Asset {
         asset: String,
@@ -48,6 +44,12 @@ pub enum CatalogError {
         #[source]
         source: io::Error,
     },
+    #[error("catalog asset {asset} exceeds {MAX_ASSET_BYTES} bytes")]
+    AssetTooLarge { asset: String },
+    #[error("catalog archive content exceeds {MAX_UNCOMPRESSED_BYTES} uncompressed bytes")]
+    UncompressedTooLarge,
+    #[error("catalog archive exceeds {MAX_ARCHIVE_BYTES} bytes")]
+    ArchiveTooLarge,
     #[error("catalog asset {0} resolves outside the catalog directory")]
     AssetEscape(String),
     #[error("catalog asset {0} is not a regular file")]
@@ -85,30 +87,21 @@ impl CatalogArchive {
             path: manifest_path.clone(),
             source,
         })?;
+        if manifest_bytes.len() > MAX_MANIFEST_BYTES {
+            return Err(CatalogError::ManifestTooLarge);
+        }
         let manifest: EmoteCatalogManifest = serde_json::from_slice(&manifest_bytes)?;
         let manifest_json = serde_json::to_vec(&manifest)?;
+        if manifest_json.len() > MAX_MANIFEST_BYTES {
+            return Err(CatalogError::ManifestTooLarge);
+        }
 
-        let mut codes = HashSet::new();
-        let mut paths = HashSet::new();
         let mut asset_files = BTreeMap::new();
+        let mut total_uncompressed = manifest_json.len();
 
-        for emote in &manifest.emotes {
-            if emote.code.is_empty() {
-                return Err(CatalogError::EmptyCode);
-            }
-            if !codes.insert(emote.code.as_str()) {
-                return Err(CatalogError::DuplicateCode(emote.code.clone()));
-            }
-
-            for archive_path in once(&emote.path).chain(emote.poster.iter()) {
+        for emote in manifest.emotes() {
+            for archive_path in iter::once(emote.path()).chain(emote.poster()) {
                 let relative = archive_path.as_str();
-                if relative == MANIFEST_PATH {
-                    return Err(CatalogError::ReservedPath(relative.to_string()));
-                }
-                if !paths.insert(relative.to_string()) {
-                    return Err(CatalogError::DuplicatePath(relative.to_string()));
-                }
-
                 let source_path = root.join(relative);
                 let canonical =
                     fs::canonicalize(&source_path).map_err(|source| CatalogError::Asset {
@@ -126,6 +119,17 @@ impl CatalogArchive {
                 })?;
                 if !metadata.is_file() {
                     return Err(CatalogError::AssetNotFile(relative.to_string()));
+                }
+                if metadata.len() > MAX_ASSET_BYTES as u64 {
+                    return Err(CatalogError::AssetTooLarge {
+                        asset: relative.to_string(),
+                    });
+                }
+                total_uncompressed = total_uncompressed
+                    .checked_add(metadata.len() as usize)
+                    .ok_or(CatalogError::UncompressedTooLarge)?;
+                if total_uncompressed > MAX_UNCOMPRESSED_BYTES {
+                    return Err(CatalogError::UncompressedTooLarge);
                 }
                 asset_files.insert(relative.to_string(), canonical);
             }
@@ -146,11 +150,19 @@ impl CatalogArchive {
                 path: source_path.clone(),
                 source,
             })?;
+            if bytes.len() > MAX_ASSET_BYTES {
+                return Err(CatalogError::AssetTooLarge {
+                    asset: archive_path.clone(),
+                });
+            }
             writer.start_file(archive_path.as_str(), options)?;
             writer.write_all(&bytes)?;
         }
 
         let bytes = Bytes::from(writer.finish()?.into_inner());
+        if bytes.len() > MAX_ARCHIVE_BYTES {
+            return Err(CatalogError::ArchiveTooLarge);
+        }
         let digest = Sha256::digest(&bytes);
         let etag = format!("\"{}\"", URL_SAFE_NO_PAD.encode(digest));
 
