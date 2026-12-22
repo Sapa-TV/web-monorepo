@@ -17,6 +17,7 @@ export {
 	HttpError,
 	NetworkError,
 	ParseError,
+	RequestError,
 	TimeoutError,
 } from "./base-client";
 export type { ApiConfig } from "./base-client";

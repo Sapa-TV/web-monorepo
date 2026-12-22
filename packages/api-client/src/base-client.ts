@@ -1,4 +1,4 @@
-import { Result, ResultAsync, errAsync, okAsync } from "neverthrow";
+import { Result, ResultAsync, err, ok } from "neverthrow";
 
 export interface ApiConfig {
 	baseUrl: string;
@@ -26,6 +26,14 @@ export class ParseError extends Error {
 	readonly name = "ParseError";
 	constructor(readonly cause: unknown) {
 		super("Failed to parse response JSON");
+		this.cause = cause;
+	}
+}
+
+export class RequestError extends Error {
+	readonly name = "RequestError";
+	constructor(readonly cause: unknown) {
+		super("Failed to prepare request");
 		this.cause = cause;
 	}
 }
@@ -67,67 +75,78 @@ export class HttpClient<SecurityDataType = unknown> {
 	protected async request<T, E>(
 		params: RequestParams,
 	): Promise<
-		ResultAsync<T, E | HttpError<E> | TimeoutError | NetworkError | ParseError>
+		Result<
+			T,
+			E | HttpError<E> | TimeoutError | NetworkError | ParseError | RequestError
+		>
 	> {
 		const { path, method, body, query, headers } = params;
 
-		const url = new URL(path.replace(/^\//, ""), this.baseUrl);
+		let url: URL;
+		let headersInit: Record<string, string>;
+		let requestBody: FormData | string | undefined;
+		try {
+			url = new URL(path.replace(/^\//, ""), this.baseUrl);
 
-		if (query) {
-			Object.entries(query).forEach(([key, value]) =>
-				url.searchParams.append(key, String(value)),
-			);
+			if (query) {
+				Object.entries(query).forEach(([key, value]) =>
+					url.searchParams.append(key, String(value)),
+				);
+			}
+
+			headersInit = {
+				...this.defaultHeaders,
+				...headers,
+			};
+			if (!(body instanceof FormData) && body) {
+				headersInit["Content-Type"] = "application/json";
+			}
+
+			requestBody =
+				body instanceof FormData
+					? body
+					: body
+						? JSON.stringify(body)
+						: undefined;
+		} catch (cause) {
+			return err(new RequestError(cause));
 		}
 
 		const controller = new AbortController();
 		const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
-
-		const headersInit: Record<string, string> = {
-			...this.defaultHeaders,
-			...headers,
-		};
-		if (!(body instanceof FormData) && body) {
-			headersInit["Content-Type"] = "application/json";
-		}
 
 		const fetchOptions: RequestInit = {
 			method,
 			headers: headersInit,
 			signal: controller.signal,
 			credentials: this.credentials,
-			body:
-				body instanceof FormData
-					? body
-					: body
-						? JSON.stringify(body)
-						: undefined,
+			body: requestBody,
 		};
 
 		try {
 			const response = await fetch(url.toString(), fetchOptions);
-			const body = await this.readBody(response);
+			const responseBody = await this.readBody(response);
 
 			if (!response.ok) {
-				const data = await body.match(
+				const data = responseBody.match(
 					(raw) => parseJson(raw).unwrapOr(raw),
 					() => null,
 				);
-				return errAsync(
+				return err(
 					new HttpError(response.status, response.statusText, data as E),
 				);
 			}
 
 			if (response.status === 204) {
-				return okAsync(null as T);
+				return ok(null as T);
 			}
 
-			const parsed = await body.andThen(parseJson);
-			return parsed.map((data) => data as T);
-		} catch (err) {
-			if (err instanceof DOMException && err.name === "AbortError") {
-				return errAsync(new TimeoutError(this.timeoutMs));
+			return responseBody.andThen(parseJson).map((data) => data as T);
+		} catch (cause) {
+			if (cause instanceof DOMException && cause.name === "AbortError") {
+				return err(new TimeoutError(this.timeoutMs));
 			}
-			return errAsync(new NetworkError(err));
+			return err(new NetworkError(cause));
 		} finally {
 			clearTimeout(timeoutId);
 		}
@@ -135,10 +154,10 @@ export class HttpClient<SecurityDataType = unknown> {
 
 	private async readBody(
 		response: Response,
-	): Promise<ResultAsync<string, ParseError>> {
+	): Promise<Result<string, ParseError>> {
 		return ResultAsync.fromPromise(
 			response.text(),
-			(err) => new ParseError(err),
+			(cause) => new ParseError(cause),
 		);
 	}
 }
