@@ -1,4 +1,4 @@
-#![cfg_attr(test, feature(nonpoison_mutex))]
+#![feature(nonpoison_mutex)]
 #![feature(nonpoison_rwlock)]
 #![feature(sync_nonpoison)]
 #![deny(clippy::exhaustive_structs)]

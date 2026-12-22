@@ -1,7 +1,9 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::mem;
+use std::sync::Arc;
+use std::sync::nonpoison::Mutex;
 
 use chrono::{DateTime, Utc};
+use tokio::sync::Mutex as AsyncMutex;
 
 use crate::error::SheetsError;
 use crate::orders::service::{
@@ -145,6 +147,11 @@ pub fn new_vip_only(existing: &[VipRecord], parsed: Vec<NewVipRecord>) -> Vec<Ne
         .collect()
 }
 
+struct SyncState {
+    dirty: bool,
+    last_sync: Option<DateTime<Utc>>,
+}
+
 #[non_exhaustive]
 pub struct SheetsService<C, G, M, V, S>
 where
@@ -159,8 +166,8 @@ where
     pub movie_service: Arc<MovieOrderService<M>>,
     pub vip_service: Arc<VipService<V>>,
     settings: Arc<S>,
-    dirty: AtomicBool,
-    last_sync: Mutex<Option<DateTime<Utc>>>,
+    state: Mutex<SyncState>,
+    sync_lock: AsyncMutex<()>,
 }
 
 impl<C, G, M, V, S> SheetsService<C, G, M, V, S>
@@ -184,8 +191,11 @@ where
             movie_service,
             vip_service,
             settings,
-            dirty: AtomicBool::new(false),
-            last_sync: Mutex::new(None),
+            state: Mutex::new(SyncState {
+                dirty: false,
+                last_sync: None,
+            }),
+            sync_lock: AsyncMutex::new(()),
         }
     }
 
@@ -198,17 +208,18 @@ where
     }
 
     pub fn mark_dirty(&self) {
-        self.dirty.store(true, Ordering::Relaxed);
+        self.state.lock().dirty = true;
     }
 
     pub fn last_synced_at(&self) -> Option<DateTime<Utc>> {
-        *self.last_sync.lock().expect("last_sync poisoned")
+        self.state.lock().last_sync
     }
 
     pub async fn import(&self, spreadsheet_url: &str) -> Result<ImportReport, SheetsError> {
         let client = self.client.as_ref().ok_or(SheetsError::NotConfigured)?;
         let spreadsheet_id = parse::parse_spreadsheet_id(spreadsheet_url)
             .ok_or(SheetsError::InvalidSpreadsheetUrl)?;
+        let _guard = self.sync_lock.lock().await;
 
         let ranges = client
             .get_ranges(&spreadsheet_id, &[GAMES_RANGE, MOVIES_RANGE, VIP_RANGE])
@@ -454,88 +465,107 @@ where
         Ok((client, spreadsheet_id))
     }
 
-    pub async fn sync(&self) -> Result<SyncReport, SheetsError> {
+    async fn sync_locked(&self) -> Result<SyncReport, SheetsError> {
         let (client, spreadsheet_id) = self.client_and_spreadsheet().await?;
+        let was_dirty = mem::take(&mut self.state.lock().dirty);
 
-        let games = self
-            .game_service
-            .list(GameOrderFilter::default())
-            .await?
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>();
-        let movies = self
-            .movie_service
-            .list(MovieOrderFilter::default())
-            .await?
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>();
-        let vip = self
-            .vip_service
-            .list(VipRecordFilter::default())
-            .await?
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>();
+        let result: Result<SyncReport, SheetsError> = async {
+            let games = self
+                .game_service
+                .list(GameOrderFilter::default())
+                .await?
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>();
+            let movies = self
+                .movie_service
+                .list(MovieOrderFilter::default())
+                .await?
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>();
+            let vip = self
+                .vip_service
+                .list(VipRecordFilter::default())
+                .await?
+                .into_iter()
+                .rev()
+                .collect::<Vec<_>>();
 
-        let (games_result, movies_result, vip_result) = tokio::join!(
-            async {
-                client
-                    .clear_values(&spreadsheet_id, GAMES_CLEAR_RANGE)
-                    .await?;
-                client
-                    .update_values(&spreadsheet_id, GAMES_CLEAR_RANGE, build_game_rows(&games))
-                    .await?;
-                Ok::<(), SheetsError>(())
-            },
-            async {
-                client
-                    .clear_values(&spreadsheet_id, MOVIES_CLEAR_RANGE)
-                    .await?;
-                client
-                    .update_values(
-                        &spreadsheet_id,
-                        MOVIES_CLEAR_RANGE,
-                        build_movie_rows(&movies),
-                    )
-                    .await?;
-                Ok::<(), SheetsError>(())
-            },
-            async {
-                client
-                    .clear_values(&spreadsheet_id, VIP_CLEAR_RANGE)
-                    .await?;
-                client
-                    .update_values(&spreadsheet_id, VIP_CLEAR_RANGE, build_vip_rows(&vip))
-                    .await?;
-                Ok::<(), SheetsError>(())
-            },
-        );
-        let mut first_error = None;
-        for result in [games_result, movies_result, vip_result] {
-            if let Err(error) = result {
-                if first_error.is_none() {
-                    first_error = Some(error);
-                } else {
-                    tracing::warn!(%error, "additional sheet sync failed");
+            let (games_result, movies_result, vip_result) = tokio::join!(
+                async {
+                    client
+                        .clear_values(&spreadsheet_id, GAMES_CLEAR_RANGE)
+                        .await?;
+                    client
+                        .update_values(&spreadsheet_id, GAMES_CLEAR_RANGE, build_game_rows(&games))
+                        .await?;
+                    Ok::<(), SheetsError>(())
+                },
+                async {
+                    client
+                        .clear_values(&spreadsheet_id, MOVIES_CLEAR_RANGE)
+                        .await?;
+                    client
+                        .update_values(
+                            &spreadsheet_id,
+                            MOVIES_CLEAR_RANGE,
+                            build_movie_rows(&movies),
+                        )
+                        .await?;
+                    Ok::<(), SheetsError>(())
+                },
+                async {
+                    client
+                        .clear_values(&spreadsheet_id, VIP_CLEAR_RANGE)
+                        .await?;
+                    client
+                        .update_values(&spreadsheet_id, VIP_CLEAR_RANGE, build_vip_rows(&vip))
+                        .await?;
+                    Ok::<(), SheetsError>(())
+                },
+            );
+            let mut first_error = None;
+            for result in [games_result, movies_result, vip_result] {
+                if let Err(error) = result {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    } else {
+                        tracing::warn!(%error, "additional sheet sync failed");
+                    }
                 }
             }
-        }
-        if let Some(error) = first_error {
-            return Err(error);
-        }
+            if let Some(error) = first_error {
+                return Err(error);
+            }
 
-        let synced_at = Utc::now();
-        *self.last_sync.lock().expect("last_sync poisoned") = Some(synced_at);
-        self.dirty.store(false, Ordering::Relaxed);
+            let synced_at = Utc::now();
+            Ok(SyncReport::new(
+                games.len() as u32,
+                movies.len() as u32,
+                vip.len() as u32,
+                synced_at,
+            ))
+        }
+        .await;
 
-        Ok(SyncReport::new(
-            games.len() as u32,
-            movies.len() as u32,
-            vip.len() as u32,
-            synced_at,
-        ))
+        match result {
+            Ok(report) => {
+                self.state.lock().last_sync = Some(report.synced_at);
+                Ok(report)
+            }
+            Err(error) => {
+                if was_dirty {
+                    self.state.lock().dirty = true;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    pub async fn sync(&self) -> Result<SyncReport, SheetsError> {
+        let _guard = self.sync_lock.lock().await;
+        self.sync_locked().await
     }
 
     /// Background hook: syncs when data changed or the last sync is older than a day.
@@ -543,21 +573,18 @@ where
         if !self.configured() {
             return Ok(false);
         }
-        let dirty = self.dirty.swap(false, Ordering::Relaxed);
-        let stale = self
-            .last_synced_at()
-            .is_some_and(|t| (Utc::now() - t).num_seconds() as u64 >= SYNC_FULL_INTERVAL_SECS);
-        if !dirty && !stale {
+        let _guard = self.sync_lock.lock().await;
+        let due = {
+            let state = self.state.lock();
+            state.dirty
+                || state.last_sync.is_some_and(|t| {
+                    (Utc::now() - t).num_seconds() as u64 >= SYNC_FULL_INTERVAL_SECS
+                })
+        };
+        if !due {
             return Ok(false);
         }
-        match self.sync().await {
-            Ok(_) => Ok(true),
-            Err(e) => {
-                if dirty {
-                    self.dirty.store(true, Ordering::Relaxed);
-                }
-                Err(e)
-            }
-        }
+        self.sync_locked().await?;
+        Ok(true)
     }
 }

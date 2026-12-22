@@ -1,4 +1,3 @@
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -6,14 +5,13 @@ use base64::engine::general_purpose::STANDARD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use reqwest::header::CONTENT_TYPE;
 use serde::Deserialize;
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::Mutex;
 
 use domain::error::SheetsError;
 use domain::sheets::client::{SheetRangeValues, SheetsClient};
 
 const SHEETS_SCOPE: &str = "https://www.googleapis.com/auth/spreadsheets";
 const DEFAULT_TOKEN_URI: &str = "https://oauth2.googleapis.com/token";
-const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const API_BASE: &str = "https://sheets.googleapis.com/v4/spreadsheets";
 const TOKEN_REFRESH_MARGIN: Duration = Duration::from_secs(60);
 
@@ -41,7 +39,6 @@ pub struct GoogleSheetsClient {
     token_uri: String,
     jwt_key: EncodingKey,
     cached_token: Mutex<Option<CachedToken>>,
-    token_refresh: AsyncMutex<()>,
 }
 
 impl GoogleSheetsClient {
@@ -56,7 +53,6 @@ impl GoogleSheetsClient {
             token_uri: key_file.token_uri,
             jwt_key,
             cached_token: Mutex::new(None),
-            token_refresh: AsyncMutex::new(()),
         })
     }
 
@@ -69,21 +65,12 @@ impl GoogleSheetsClient {
         Self::from_key_json(&json)
     }
 
-    fn cached_access_token(&self) -> Option<String> {
-        let cached = self.cached_token.lock().expect("token cache poisoned");
-        cached
-            .as_ref()
-            .filter(|token| token.expires_at > Instant::now() + TOKEN_REFRESH_MARGIN)
-            .map(|token| token.value.clone())
-    }
-
     async fn access_token(&self) -> Result<String, SheetsError> {
-        if let Some(token) = self.cached_access_token() {
-            return Ok(token);
-        }
-        let _refresh_guard = self.token_refresh.lock().await;
-        if let Some(token) = self.cached_access_token() {
-            return Ok(token);
+        let mut cached = self.cached_token.lock().await;
+        if let Some(token) = cached.as_ref()
+            && token.expires_at > Instant::now() + TOKEN_REFRESH_MARGIN
+        {
+            return Ok(token.value.clone());
         }
 
         #[derive(serde::Serialize)]
@@ -119,7 +106,7 @@ impl GoogleSheetsClient {
             .finish();
         let response = self
             .http
-            .post(TOKEN_URL)
+            .post(&self.token_uri)
             .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
             .body(form)
             .send()
@@ -132,7 +119,6 @@ impl GoogleSheetsClient {
             .await
             .map_err(|e| SheetsError::Auth(format!("invalid token response: {e}")))?;
 
-        let mut cached = self.cached_token.lock().expect("token cache poisoned");
         *cached = Some(CachedToken {
             value: token.access_token.clone(),
             expires_at: Instant::now() + Duration::from_secs(token.expires_in),

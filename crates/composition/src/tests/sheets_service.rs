@@ -1,11 +1,12 @@
 use chrono::NaiveDate;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::Utc;
 use domain::sheets::client::{SheetRangeValues, SheetsClient};
-use tokio::sync::Barrier;
+use tokio::sync::{Barrier, Notify};
 use tokio::time::timeout;
 
 use crate::config::static_config::StaticConfig;
@@ -199,11 +200,28 @@ async fn import_without_client_is_not_configured() {
     assert!(matches!(err, SheetsError::NotConfigured));
 }
 
+struct ClearGate {
+    armed: AtomicBool,
+    started: Notify,
+    release: Notify,
+}
+
+impl ClearGate {
+    fn new() -> Self {
+        Self {
+            armed: AtomicBool::new(true),
+            started: Notify::new(),
+            release: Notify::new(),
+        }
+    }
+}
+
 #[derive(Default)]
 struct FakeSheetsState {
     range_calls: Mutex<Vec<Vec<String>>>,
     events: Mutex<Vec<String>>,
     barrier: Option<Arc<Barrier>>,
+    clear_gate: Option<Arc<ClearGate>>,
     fail_clear: Option<&'static str>,
 }
 
@@ -230,6 +248,12 @@ impl SheetsClient for FakeSheetsClient {
     }
 
     async fn clear_values(&self, _spreadsheet_id: &str, range: &str) -> Result<(), SheetsError> {
+        if let Some(gate) = &self.state.clear_gate
+            && gate.armed.swap(false, Ordering::SeqCst)
+        {
+            gate.started.notify_one();
+            gate.release.notified().await;
+        }
         if let Some(barrier) = &self.state.barrier {
             barrier.wait().await;
         }
@@ -352,4 +376,120 @@ async fn sync_finishes_healthy_sheets_when_one_sheet_fails() {
     assert!(events.iter().any(|e| e == "update:'Фильмы'!A1:G2000"));
     assert!(events.iter().any(|e| e == "update:'VIP\\Unvip'!A1:G2000"));
     assert!(!events.iter().any(|e| e == "update:'Игры'!A1:H2000"));
+}
+
+#[tokio::test]
+async fn dirty_marked_during_sync_triggers_another_sync() {
+    let gate = Arc::new(ClearGate::new());
+    let state = Arc::new(FakeSheetsState {
+        clear_gate: Some(Arc::clone(&gate)),
+        ..FakeSheetsState::default()
+    });
+    let svc = Arc::new(fake_service(Arc::clone(&state)));
+    svc.import("sheet-1").await.unwrap();
+    state.events.lock().unwrap().clear();
+    svc.mark_dirty();
+
+    let first_sync = {
+        let svc = Arc::clone(&svc);
+        tokio::spawn(async move { svc.sync_if_due().await })
+    };
+    gate.started.notified().await;
+    svc.mark_dirty();
+    gate.release.notify_one();
+    assert!(first_sync.await.unwrap().unwrap());
+    let events_after_first = state.events.lock().unwrap().len();
+
+    let second = timeout(Duration::from_secs(2), svc.sync_if_due())
+        .await
+        .expect("second sync must run after dirty was marked during the first")
+        .unwrap();
+    assert!(second);
+    assert!(state.events.lock().unwrap().len() > events_after_first);
+}
+
+#[tokio::test]
+async fn failed_sync_keeps_dirty_and_retries() {
+    let state = Arc::new(FakeSheetsState {
+        fail_clear: Some("'Игры'!A1:H2000"),
+        ..FakeSheetsState::default()
+    });
+    let svc = fake_service(Arc::clone(&state));
+    svc.import("sheet-1").await.unwrap();
+    state.events.lock().unwrap().clear();
+    svc.mark_dirty();
+
+    let first = svc.sync_if_due().await.unwrap_err();
+    assert!(matches!(first, SheetsError::Api(_)));
+    let first_events = state.events.lock().unwrap().len();
+
+    let second = svc.sync_if_due().await.unwrap_err();
+    assert!(matches!(second, SheetsError::Api(_)));
+    assert!(state.events.lock().unwrap().len() > first_events);
+}
+
+#[tokio::test]
+async fn concurrent_sync_calls_are_serialized() {
+    let gate = Arc::new(ClearGate::new());
+    let state = Arc::new(FakeSheetsState {
+        clear_gate: Some(Arc::clone(&gate)),
+        ..FakeSheetsState::default()
+    });
+    let svc = Arc::new(fake_service(Arc::clone(&state)));
+    svc.import("sheet-1").await.unwrap();
+    svc.mark_dirty();
+
+    let first = {
+        let svc = Arc::clone(&svc);
+        tokio::spawn(async move { svc.sync_if_due().await })
+    };
+    gate.started.notified().await;
+
+    let mut second = {
+        let svc = Arc::clone(&svc);
+        tokio::spawn(async move { svc.sync().await })
+    };
+    assert!(
+        timeout(Duration::from_millis(100), &mut second)
+            .await
+            .is_err(),
+        "concurrent sync must wait for the running one"
+    );
+
+    gate.release.notify_one();
+    assert!(first.await.unwrap().unwrap());
+    second.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn import_waits_for_in_flight_sync() {
+    let gate = Arc::new(ClearGate::new());
+    let state = Arc::new(FakeSheetsState {
+        clear_gate: Some(Arc::clone(&gate)),
+        ..FakeSheetsState::default()
+    });
+    let svc = Arc::new(fake_service(Arc::clone(&state)));
+    svc.import("sheet-1").await.unwrap();
+    svc.mark_dirty();
+
+    let sync = {
+        let svc = Arc::clone(&svc);
+        tokio::spawn(async move { svc.sync_if_due().await })
+    };
+    gate.started.notified().await;
+
+    let mut import = {
+        let svc = Arc::clone(&svc);
+        tokio::spawn(async move { svc.import("sheet-1").await })
+    };
+    assert!(
+        timeout(Duration::from_millis(100), &mut import)
+            .await
+            .is_err(),
+        "import must wait for the running sync"
+    );
+
+    gate.release.notify_one();
+    sync.await.unwrap().unwrap();
+    import.await.unwrap().unwrap();
 }
