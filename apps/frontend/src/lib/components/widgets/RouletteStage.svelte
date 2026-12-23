@@ -3,42 +3,16 @@
 		TRACK_WIN_INDEX,
 		type TrackItem,
 	} from "#lib/widgets/roulette-store.svelte";
+	import type { RouletteView } from "#lib/widgets/roulette-presentation";
 	import RouletteTrackItem from "./RouletteTrackItem.svelte";
 	import type { RarityResponse } from "@sapa-tv-ru/api-client";
 
-	type ConnState = "connected" | "disconnected";
-
 	interface Props {
-		phase: "idle" | "spinning" | "completed" | "error" | "denied";
-		stateLabel: string;
-		idleText: string;
-		spin: {
-			entry_id: number;
-			user_name: string;
-			slot_id: number | null;
-			slot_name: string;
-			slot_rarity: string;
-		} | null;
-		track: TrackItem[];
+		view: RouletteView;
 		rarities: RarityResponse[];
-		conn: { state: ConnState; label: string };
-		badge: {
-			cls: "ok" | "bad" | "missing";
-			label: string;
-			visible: boolean;
-		};
 	}
 
-	let {
-		phase,
-		stateLabel,
-		idleText,
-		spin,
-		track,
-		rarities,
-		conn,
-		badge,
-	}: Props = $props();
+	let { view, rarities }: Props = $props();
 
 	const ITEM_W = 108;
 	const GAP = 10;
@@ -51,6 +25,22 @@
 	let rolling = $state(false);
 	let trackEl = $state<HTMLDivElement | null>(null);
 	let arrowAngle = $state(0);
+
+	let stage = $derived(view.stage);
+	let spin = $derived(
+		stage.kind === "spinning" ||
+			stage.kind === "completed" ||
+			stage.kind === "error"
+			? stage.spin
+			: null,
+	);
+	let track = $derived<TrackItem[]>(
+		stage.kind === "spinning" ||
+			stage.kind === "completed" ||
+			stage.kind === "error"
+			? stage.track
+			: [],
+	);
 
 	function rarityOf(rarityId: number): RarityResponse | undefined {
 		return rarities.find((r) => r.id === rarityId);
@@ -65,7 +55,7 @@
 	}
 
 	$effect(() => {
-		if (phase !== "spinning" || track.length === 0) return;
+		if (stage.kind !== "spinning" || track.length === 0) return;
 		const target = TRACK_WIN_INDEX * (ITEM_W + GAP);
 		rolling = false;
 		offset = 0;
@@ -79,7 +69,7 @@
 
 	$effect(() => {
 		const el = trackEl;
-		if (phase !== "spinning" || !el) {
+		if (stage.kind !== "spinning" || !el) {
 			arrowAngle = 0;
 			return;
 		}
@@ -99,23 +89,26 @@
 	});
 
 	let showTrack = $derived(
-		track.length > 0 && (phase === "spinning" || phase === "completed"),
+		track.length > 0 &&
+			(stage.kind === "spinning" || stage.kind === "completed"),
 	);
 	let showFallback = $derived(
 		spin != null &&
 			track.length === 0 &&
-			phase !== "idle" &&
-			phase !== "denied",
+			stage.kind !== "idle" &&
+			stage.kind !== "denied",
 	);
-	let showConn = $derived(conn.state === "disconnected" || badge.visible);
+	let showConn = $derived(
+		view.conn.state === "disconnected" || view.badge.visible,
+	);
 </script>
 
-{#if phase === "denied"}
+{#if stage.kind === "denied"}
 	<div class="widget">
-		<div class="widget__state">{stateLabel}</div>
-		<div class="idle-text">{idleText}</div>
+		<div class="widget__state">{stage.title}</div>
+		<div class="idle-text">{stage.body}</div>
 	</div>
-{:else if phase !== "idle"}
+{:else if stage.kind !== "idle"}
 	<div class="roulette">
 		{#if spin}
 			<div class="user">рулетка для: {spin.user_name}</div>
@@ -126,7 +119,7 @@
 			<div class="viewport" style:width="{VIEW_W}px">
 				<img
 					class="arrow"
-					class:arrow--live={phase === "spinning"}
+					class:arrow--live={stage.kind === "spinning"}
 					src="/roulette/arrow.png"
 					alt=""
 					style:transform="translateX(-50%) rotate({arrowAngle}deg)"
@@ -145,7 +138,7 @@
 								name={item.name}
 								image={itemImage(item.rarity_id)}
 								glow={itemColor(item.rarity_id)}
-								win={phase === "completed" && item.key === TRACK_WIN_INDEX}
+								win={stage.kind === "completed" && item.key === TRACK_WIN_INDEX}
 							/>
 						{/each}
 					</div>
@@ -153,7 +146,7 @@
 			</div>
 			<!-- eslint-enable svelte/no-inline-styles -->
 		{:else if showFallback && spin}
-			{#if phase === "spinning"}
+			{#if stage.kind === "spinning"}
 				<div class="spinner" aria-hidden="true"></div>
 			{/if}
 			<div class="spin-info">
@@ -163,9 +156,9 @@
 		{/if}
 
 		<div class="result-area">
-			{#if phase === "completed" && spin}
+			{#if stage.kind === "completed" && spin}
 				<div class="result">выпало: {spin.slot_name}</div>
-			{:else if phase === "error" && spin}
+			{:else if stage.kind === "error" && spin}
 				<div class="result result--error">#{spin.entry_id} — таймаут</div>
 			{/if}
 		</div>
@@ -174,10 +167,10 @@
 
 {#if showConn}
 	<div class="conn-badge">
-		<span class={`conn-dot ${conn.state}`}></span>
-		<span>{conn.label}</span>
-		{#if badge.visible}
-			<span class={`key-badge ${badge.cls}`}>{badge.label}</span>
+		<span class={`conn-dot ${view.conn.state}`}></span>
+		<span>{view.conn.label}</span>
+		{#if view.badge.visible}
+			<span class={`key-badge ${view.badge.cls}`}>{view.badge.label}</span>
 		{/if}
 	</div>
 {/if}

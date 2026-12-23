@@ -13,6 +13,7 @@
 	import IconCopy from "~icons/lucide/copy";
 	import IconRefreshCw from "~icons/lucide/refresh-cw";
 	import { copyText } from "#lib/internal/clipboard";
+	import { normalizeApiError } from "#lib/internal/api-error";
 	import { describeApiError } from "#lib/api-error-text";
 
 	interface Props {
@@ -32,7 +33,7 @@
 	const COPY_FEEDBACK_MS = 1500;
 
 	function setError(err: unknown) {
-		error = describeApiError(err);
+		error = describeApiError(normalizeApiError(err));
 	}
 
 	async function copyWak() {

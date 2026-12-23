@@ -1,3 +1,4 @@
+import { normalizeApiError } from "#lib/internal/api-error";
 import { describeApiError } from "#lib/api-error-text";
 import type { Result } from "neverthrow";
 
@@ -27,7 +28,7 @@ export class CrudStore<T extends { id: number }, P> {
 	}
 
 	setError(err: unknown): void {
-		this.error = describeApiError(err);
+		this.error = describeApiError(normalizeApiError(err));
 	}
 
 	async load(): Promise<void> {

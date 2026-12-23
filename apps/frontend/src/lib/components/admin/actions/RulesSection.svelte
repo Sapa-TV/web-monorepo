@@ -14,6 +14,7 @@
 	import IconTrash2 from "~icons/lucide/trash-2";
 	import { Alert, Button, Card, Section, TableWrap } from "@sapa-tv-ru/ui-kit";
 	import { onMount } from "svelte";
+	import { normalizeApiError } from "#lib/internal/api-error";
 	import { describeApiError } from "#lib/api-error-text";
 
 	let rules = $state<RuleResponse[]>([]);
@@ -28,7 +29,7 @@
 	let form: RuleForm;
 
 	function setError(err: unknown) {
-		error = describeApiError(err);
+		error = describeApiError(normalizeApiError(err));
 	}
 
 	async function load() {
@@ -51,7 +52,7 @@
 
 		const rewardsRes = await api.listRewards();
 		if (rewardsRes.isErr()) {
-			rewardsError = describeApiError(rewardsRes.error);
+			rewardsError = describeApiError(normalizeApiError(rewardsRes.error));
 			return;
 		}
 		rewardsError = "";

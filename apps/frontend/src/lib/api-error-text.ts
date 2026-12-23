@@ -1,4 +1,4 @@
-import { ApiErrorKind, normalizeApiError } from "#lib/internal/api-error";
+import { ApiErrorKind, type ApiError } from "#lib/internal/api-error";
 
 function serverMessage(body: unknown): string | null {
 	if (
@@ -13,11 +13,10 @@ function serverMessage(body: unknown): string | null {
 }
 
 /**
- * UI-facing error formatting: maps ApiError kinds to human-readable texts.
+ * UI-facing error formatting: maps normalized ApiError kinds to human-readable texts.
  * Lives outside internal/ on purpose — it contains product copy.
  */
-export function describeApiError(err: unknown): string {
-	const apiErr = normalizeApiError(err);
+export function describeApiError(apiErr: ApiError): string {
 	const upstream = serverMessage(apiErr.body);
 	switch (apiErr.kind) {
 		case ApiErrorKind.Unauthorized:

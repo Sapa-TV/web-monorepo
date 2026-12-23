@@ -119,8 +119,8 @@ describe("RouletteStore", () => {
 		const store = new RouletteStore("", { websocket: FakeWebSocket });
 		store.start();
 
+		expect(store.state).toEqual({ kind: "denied", key: "missing" });
 		expect(store.phase).toBe("denied");
-		expect(store.badge.cls).toBe("missing");
 		expect(mocked.list).not.toHaveBeenCalled();
 	});
 
@@ -131,7 +131,11 @@ describe("RouletteStore", () => {
 
 		lastSocket().open();
 
-		expect(store.conn.state).toBe("connected");
+		expect(store.state).toEqual({
+			kind: "ready",
+			connection: "connected",
+			spin: { kind: "idle" },
+		});
 		expect(JSON.parse(lastSocket().sent[0])).toEqual({
 			type: "auth",
 			token: "key-1",
@@ -148,12 +152,12 @@ describe("RouletteStore", () => {
 		store.start();
 		await vi.advanceTimersByTimeAsync(0);
 
+		expect(store.state).toEqual({ kind: "denied", key: "invalid" });
 		expect(store.phase).toBe("denied");
-		expect(store.badge.cls).toBe("bad");
 		expect(FakeWebSocket.instances.length).toBe(0);
 	});
 
-	it("network problems keep idle phase with offline texts", async () => {
+	it("network problems leave the store unavailable offline", async () => {
 		mocked.list.mockReturnValue(errAsync(new NetworkError(new Error("down"))));
 
 		const store = createStore();
@@ -161,11 +165,10 @@ describe("RouletteStore", () => {
 		await vi.advanceTimersByTimeAsync(0);
 
 		expect(store.phase).toBe("idle");
-		expect(store.conn.label).toBe("нет связи");
-		expect(store.idleText).toBe("Сервер недоступен.");
+		expect(store.state).toEqual({ kind: "unavailable", cause: "offline" });
 	});
 
-	it("timeout problems keep idle phase with offline texts", async () => {
+	it("timeout problems leave the store unavailable offline", async () => {
 		mocked.list.mockReturnValue(errAsync(new TimeoutError(1234)));
 
 		const store = createStore();
@@ -173,10 +176,10 @@ describe("RouletteStore", () => {
 		await vi.advanceTimersByTimeAsync(0);
 
 		expect(store.phase).toBe("idle");
-		expect(store.stateLabel).toBe("Нет связи");
+		expect(store.state).toEqual({ kind: "unavailable", cause: "offline" });
 	});
 
-	it("other errors show generic failure texts", async () => {
+	it("other key check errors leave the store unavailable", async () => {
 		mocked.list.mockReturnValue(
 			errAsync(new HttpError(500, "Server Error", null)),
 		);
@@ -186,7 +189,10 @@ describe("RouletteStore", () => {
 		await vi.advanceTimersByTimeAsync(0);
 
 		expect(store.phase).toBe("idle");
-		expect(store.stateLabel).toBe("Ошибка подключения виджета");
+		expect(store.state).toEqual({
+			kind: "unavailable",
+			cause: "request-failed",
+		});
 	});
 
 	it("spin_started switches to spinning phase", async () => {
@@ -196,7 +202,10 @@ describe("RouletteStore", () => {
 		expect(store.phase).toBe("spinning");
 		expect(store.spin?.entry_id).toBe(7);
 		expect(store.spin?.slot_name).toBe("Джекпот");
-		expect(store.stateLabel).toBe("Крутится!");
+		expect(store.state).toMatchObject({
+			kind: "ready",
+			spin: { kind: "spinning" },
+		});
 	});
 
 	it("incomplete spin_started is ignored", async () => {
@@ -245,7 +254,10 @@ describe("RouletteStore", () => {
 
 		lastSocket().emit({ type: "spin_error", entry_id: 8 });
 		expect(store.phase).toBe("error");
-		expect(store.stateLabel).toBe("⚠ Ошибка");
+		expect(store.state).toMatchObject({
+			kind: "ready",
+			spin: { kind: "error" },
+		});
 	});
 
 	it("stop prevents the auto-complete timer", async () => {
@@ -264,6 +276,7 @@ describe("RouletteStore", () => {
 		const socket = lastSocket();
 
 		socket.emit({ type: "auth_err" });
+		expect(store.state).toEqual({ kind: "denied", key: "invalid" });
 		expect(store.phase).toBe("denied");
 
 		socket.close();

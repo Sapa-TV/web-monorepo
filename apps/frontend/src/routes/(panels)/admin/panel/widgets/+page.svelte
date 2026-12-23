@@ -5,6 +5,7 @@
 	import PresenceCard from "#lib/components/admin/widgets/PresenceCard.svelte";
 	import WidgetLinksCard from "#lib/components/admin/widgets/WidgetLinksCard.svelte";
 	import { onMount } from "svelte";
+	import { normalizeApiError } from "#lib/internal/api-error";
 	import { describeApiError } from "#lib/api-error-text";
 
 	let accessKey = $state("");
@@ -12,7 +13,7 @@
 	let error = $state("");
 
 	function setError(err: unknown) {
-		error = describeApiError(err);
+		error = describeApiError(normalizeApiError(err));
 	}
 
 	async function loadWak() {

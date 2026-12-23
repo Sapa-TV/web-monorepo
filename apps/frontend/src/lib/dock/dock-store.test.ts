@@ -15,6 +15,7 @@ vi.mock("#lib/api", () => ({
 }));
 
 import { wapi } from "#lib/api";
+import { ApiErrorKind } from "#lib/internal/api-error";
 import { DockStore } from "./dock-store.svelte";
 import type { WsServerMessage } from "@sapa-tv-ru/ws-client";
 
@@ -134,10 +135,14 @@ describe("DockStore", () => {
 		expect(store.active.map((e) => e.id)).toEqual([1]);
 		expect(store.done.map((e) => e.id)).toEqual([2]);
 		expect(store.keyState).toBe("ok");
-		expect(store.nextUser).toBe("viewer");
+		expect(store.dequeueState).toEqual({
+			kind: "next",
+			user: "viewer",
+			platform: null,
+		});
 	});
 
-	it("loadAll keeps nextUser empty while someone is spinning", async () => {
+	it("loadAll reports spinning while someone is spinning", async () => {
 		mocked.list.mockReturnValue(
 			okAsync({
 				entries: [
@@ -151,7 +156,7 @@ describe("DockStore", () => {
 		await store.loadAll();
 
 		expect(store.active.length).toBe(2);
-		expect(store.nextUser).toBe("");
+		expect(store.dequeueState).toEqual({ kind: "spinning" });
 	});
 
 	it("loadAll unauthorized marks the key bad when key present", async () => {
@@ -178,8 +183,12 @@ describe("DockStore", () => {
 		await store.loadAll();
 		await store.dequeueNext();
 
-		expect(store.events[0]?.cls).toBe("start");
-		expect(store.events[0]?.text).toContain("#7");
+		expect(store.events[0]).toMatchObject({
+			kind: "dequeue",
+			entryId: 7,
+			userName: "viewer",
+			slotName: "Джекпот",
+		});
 		expect(mocked.list).toHaveBeenCalledTimes(2);
 	});
 
@@ -204,7 +213,7 @@ describe("DockStore", () => {
 			{ name: "viewer" },
 			{ headers: { Authorization: "Bearer key-1" } },
 		);
-		expect(store.events[0]?.text).toContain("viewer добавлен");
+		expect(store.events[0]).toMatchObject({ kind: "enqueue", name: "viewer" });
 	});
 
 	it("enqueue failure keeps the flag false and logs an error event", async () => {
@@ -217,7 +226,10 @@ describe("DockStore", () => {
 		const added = await store.enqueue("dup");
 
 		expect(added).toBe(false);
-		expect(store.events[0]?.cls).toBe("error");
+		expect(store.events[0]).toMatchObject({
+			kind: "enqueue-failed",
+			error: { kind: ApiErrorKind.Conflict },
+		});
 	});
 
 	async function startStore(store: DockStore) {
@@ -269,7 +281,12 @@ describe("DockStore", () => {
 		});
 		await vi.advanceTimersByTimeAsync(0);
 
-		expect(store.events[0]?.cls).toBe("start");
+		expect(store.events[0]).toMatchObject({
+			kind: "spin-started",
+			entryId: 4,
+			userName: "u",
+			slotName: "s",
+		});
 		expect(mocked.list).toHaveBeenCalledTimes(1);
 	});
 
@@ -292,6 +309,7 @@ describe("DockStore", () => {
 		second.open();
 		second.emit({ type: "auth_err" });
 		expect(store.keyState).toBe("bad");
+		expect(store.connState).toBe("disconnected");
 
 		second.close();
 		await vi.advanceTimersByTimeAsync(60_000);
@@ -308,6 +326,7 @@ describe("DockStore", () => {
 
 		store.stop();
 		expect(socket.closedCount).toBe(1);
+		expect(store.connState).toBe("disconnected");
 
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(FakeWebSocket.instances.length).toBe(1);

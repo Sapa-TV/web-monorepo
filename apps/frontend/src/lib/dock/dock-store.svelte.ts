@@ -1,36 +1,57 @@
 import { WS_URL, wapi, type QueueEntry } from "#lib/api";
-import { describeApiError } from "#lib/api-error-text";
-import { ApiErrorKind, normalizeApiError } from "#lib/internal/api-error";
+import {
+	ApiErrorKind,
+	normalizeApiError,
+	type ApiError,
+} from "#lib/internal/api-error";
 import {
 	connectWs,
 	type SocketLike,
 	type WsClient,
 	type WsServerMessage,
 } from "@sapa-tv-ru/ws-client";
-import { SvelteDate } from "svelte/reactivity";
 
-export type DockEvent = {
-	time: string;
-	text: string;
-	cls: "start" | "complete" | "error";
-};
+export type KeyState = "unknown" | "ok" | "missing" | "bad";
 
-type KeyState = "ok" | "missing" | "bad";
-type ConnState = "connected" | "disconnected";
+export type DockConnection =
+	{ kind: "connected"; widgetOnline: boolean } | { kind: "disconnected" };
+
+export type DequeueState =
+	| { kind: "initial" }
+	| { kind: "spinning" }
+	| { kind: "next"; user: string; platform: number | null }
+	| { kind: "empty" };
+
+type QueueState =
+	{ kind: "unloaded" } | { kind: "loaded"; entries: QueueEntry[] };
+
+export type DockEventPayload =
+	| {
+			kind: "dequeue";
+			entryId: number;
+			userName: string;
+			slotName: string | undefined;
+	  }
+	| { kind: "dequeue-failed"; error: ApiError }
+	| { kind: "complete"; entryId: number }
+	| { kind: "complete-failed"; entryId: number; error: ApiError }
+	| { kind: "cancel"; entryId: number }
+	| { kind: "cancel-failed"; entryId: number; error: ApiError }
+	| { kind: "enqueue"; name: string }
+	| { kind: "enqueue-failed"; error: ApiError }
+	| {
+			kind: "spin-started";
+			entryId: number | undefined;
+			userName: string | undefined;
+			slotName: string | undefined;
+	  }
+	| { kind: "spin-completed"; entryId: number | undefined }
+	| { kind: "spin-error"; entryId: number | undefined };
+
+export type DockEvent = DockEventPayload & { at: number };
 
 const LOG_LIMIT = 50;
 const DEFAULT_POLL_INTERVAL_MS = 10_000;
-
-const PLATFORM_NAMES: Record<number, string> = {
-	1: "Twitch",
-	2: "YouTube",
-	3: "VKVL",
-};
-
-function platformSuffix(platform: number | null): string {
-	if (platform === null) return "";
-	return ` (${PLATFORM_NAMES[platform] ?? platform})`;
-}
 
 export interface DockStoreOptions {
 	pollIntervalMs?: number;
@@ -38,16 +59,24 @@ export interface DockStoreOptions {
 }
 
 export class DockStore {
-	entries = $state<QueueEntry[]>([]);
-	nextUser = $state("");
-	nextPlatform = $state<number | null>(null);
-	dequeueLabel = $state("Крутить");
-	keyState = $state<KeyState | null>(null);
-	connState = $state<ConnState>("disconnected");
-	widgetOnline = $state(false);
+	keyState = $state<KeyState>("unknown");
+	connection = $state<DockConnection>({ kind: "disconnected" });
 	dequeueBusy = $state(false);
 	enqueueBusy = $state(false);
 	events = $state<DockEvent[]>([]);
+	private queue = $state<QueueState>({ kind: "unloaded" });
+
+	entries = $derived<QueueEntry[]>(
+		this.queue.kind === "loaded" ? this.queue.entries : [],
+	);
+
+	connState = $derived<"connected" | "disconnected">(
+		this.connection.kind === "connected" ? "connected" : "disconnected",
+	);
+
+	widgetOnline = $derived(
+		this.connection.kind === "connected" && this.connection.widgetOnline,
+	);
 
 	active = $derived(
 		this.entries.filter(
@@ -57,11 +86,28 @@ export class DockStore {
 				e.status === "Error",
 		),
 	);
+
 	done = $derived(
 		this.entries.filter(
 			(e) => e.status === "Completed" || e.status === "Cancelled",
 		),
 	);
+
+	dequeueState = $derived.by<DequeueState>(() => {
+		if (this.queue.kind === "unloaded") return { kind: "initial" };
+		if (this.entries.some((e) => e.status === "Spinning")) {
+			return { kind: "spinning" };
+		}
+		const next = this.entries.find(
+			(e) => e.status === "Error" || e.status === "Pending",
+		);
+		if (!next) return { kind: "empty" };
+		return {
+			kind: "next",
+			user: next.user_name || "",
+			platform: next.platform ?? null,
+		};
+	});
 
 	private readonly accessKey: string;
 	private readonly wapiAuth: { headers: Record<string, string> };
@@ -96,6 +142,7 @@ export class DockStore {
 		clearInterval(this.pollTimer);
 		this.ws?.close();
 		this.ws = null;
+		this.connection = { kind: "disconnected" };
 	}
 
 	async loadAll(): Promise<void> {
@@ -103,25 +150,12 @@ export class DockStore {
 
 		listRes.match(
 			(data) => {
-				this.setKeyState("ok");
-				this.entries = data.entries;
-				const hasSpinning = this.entries.some((e) => e.status === "Spinning");
-				if (hasSpinning) {
-					this.dequeueLabel = "Крутится...";
-					return;
-				}
-				const next = this.entries.find(
-					(e) => e.status === "Error" || e.status === "Pending",
-				);
-				this.nextUser = next ? next.user_name || "" : "";
-				this.nextPlatform = next?.platform ?? null;
-				this.dequeueLabel = next
-					? `Крутить для: ${this.nextUser}${platformSuffix(this.nextPlatform)}`
-					: "Крутить: очередь пуста";
+				this.keyState = "ok";
+				this.queue = { kind: "loaded", entries: data.entries };
 			},
 			(err) => {
 				if (normalizeApiError(err).kind === ApiErrorKind.Unauthorized) {
-					this.setKeyState(this.accessKey ? "bad" : "missing");
+					this.keyState = this.accessKey ? "bad" : "missing";
 				}
 			},
 		);
@@ -132,11 +166,17 @@ export class DockStore {
 		const res = await wapi.dequeueNext(this.wapiAuth);
 		res.match(
 			(data) =>
-				this.addEvent(
-					`🎰 ${data.slot?.name} → #${data.entry.id} (${data.entry.user_name})`,
-					"start",
-				),
-			(err) => this.addEvent(`❌ Dequeue: ${describeApiError(err)}`, "error"),
+				this.addEvent({
+					kind: "dequeue",
+					entryId: data.entry.id,
+					userName: data.entry.user_name,
+					slotName: data.slot?.name,
+				}),
+			(err) =>
+				this.addEvent({
+					kind: "dequeue-failed",
+					error: normalizeApiError(err),
+				}),
 		);
 		await this.loadAll();
 		this.dequeueBusy = false;
@@ -145,9 +185,13 @@ export class DockStore {
 	async complete(id: number): Promise<void> {
 		const res = await wapi.complete(id, this.wapiAuth);
 		res.match(
-			() => this.addEvent(`✔ #${id} завершён`, "complete"),
+			() => this.addEvent({ kind: "complete", entryId: id }),
 			(err) =>
-				this.addEvent(`❌ Complete #${id}: ${describeApiError(err)}`, "error"),
+				this.addEvent({
+					kind: "complete-failed",
+					entryId: id,
+					error: normalizeApiError(err),
+				}),
 		);
 		await this.loadAll();
 	}
@@ -155,9 +199,13 @@ export class DockStore {
 	async cancel(id: number): Promise<void> {
 		const res = await wapi.cancel(id, this.wapiAuth);
 		res.match(
-			() => this.addEvent(`✕ #${id} отменён`, "error"),
+			() => this.addEvent({ kind: "cancel", entryId: id }),
 			(err) =>
-				this.addEvent(`❌ Cancel #${id}: ${describeApiError(err)}`, "error"),
+				this.addEvent({
+					kind: "cancel-failed",
+					entryId: id,
+					error: normalizeApiError(err),
+				}),
 		);
 		await this.loadAll();
 	}
@@ -171,24 +219,24 @@ export class DockStore {
 		res.match(
 			() => {
 				added = true;
-				this.addEvent(`➕ ${trimmed} добавлен`, "complete");
+				this.addEvent({ kind: "enqueue", name: trimmed });
 			},
-			(err) => this.addEvent(`❌ Ошибка ${describeApiError(err)}`, "error"),
+			(err) =>
+				this.addEvent({
+					kind: "enqueue-failed",
+					error: normalizeApiError(err),
+				}),
 		);
 		await this.loadAll();
 		this.enqueueBusy = false;
 		return added;
 	}
 
-	private setKeyState(state: KeyState) {
-		this.keyState = state;
-	}
-
-	private addEvent(text: string, cls: DockEvent["cls"]) {
-		this.events = [
-			{ time: new SvelteDate().toLocaleTimeString(), text, cls },
-			...this.events,
-		].slice(0, LOG_LIMIT);
+	private addEvent(event: DockEventPayload): void {
+		this.events = [{ at: Date.now(), ...event }, ...this.events].slice(
+			0,
+			LOG_LIMIT,
+		);
 	}
 
 	private connectSocket() {
@@ -198,32 +246,46 @@ export class DockStore {
 			role: "dock",
 			onMessage: (m) => this.handleMessage(m),
 			onState: (state) => {
-				this.connState = state;
-				if (state === "disconnected") this.widgetOnline = false;
+				this.connection =
+					state === "connected"
+						? { kind: "connected", widgetOnline: false }
+						: { kind: "disconnected" };
 			},
-			onAuthError: () => this.setKeyState(this.accessKey ? "bad" : "missing"),
+			onAuthError: () => {
+				this.keyState = this.accessKey ? "bad" : "missing";
+				this.connection = { kind: "disconnected" };
+				this.ws?.close();
+				this.ws = null;
+			},
 			socketFactory: this.socketFactory,
 		});
 	}
 
-	private handleMessage(d: WsServerMessage) {
+	private handleMessage(d: WsServerMessage): void {
 		switch (d.type) {
 			case "presence":
-				this.widgetOnline = (d.widget_count ?? 0) > 0;
+				if (this.connection.kind === "connected") {
+					this.connection = {
+						kind: "connected",
+						widgetOnline: (d.widget_count ?? 0) > 0,
+					};
+				}
 				break;
 			case "spin_started":
-				this.addEvent(
-					`🎰 #${d.entry_id} — ${d.user_name}: ${d.slot_name}`,
-					"start",
-				);
+				this.addEvent({
+					kind: "spin-started",
+					entryId: d.entry_id,
+					userName: d.user_name,
+					slotName: d.slot_name,
+				});
 				void this.loadAll();
 				break;
 			case "spin_completed":
-				this.addEvent(`✔ #${d.entry_id} завершён`, "complete");
+				this.addEvent({ kind: "spin-completed", entryId: d.entry_id });
 				void this.loadAll();
 				break;
 			case "spin_error":
-				this.addEvent(`⚠ #${d.entry_id} таймаут`, "error");
+				this.addEvent({ kind: "spin-error", entryId: d.entry_id });
 				void this.loadAll();
 				break;
 		}

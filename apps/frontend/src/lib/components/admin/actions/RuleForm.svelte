@@ -18,6 +18,7 @@
 		Select,
 	} from "@sapa-tv-ru/ui-kit";
 	import { describeApiError } from "#lib/api-error-text";
+	import { normalizeApiError } from "#lib/internal/api-error";
 
 	interface Props {
 		actions: ActionResponse[];
@@ -136,7 +137,7 @@
 				? await api.createRule(payload)
 				: await api.updateRule(editId, payload);
 		if (res.isErr()) {
-			formError = describeApiError(res.error);
+			formError = describeApiError(normalizeApiError(res.error));
 		} else {
 			const message =
 				editId === null ? "Правило создано." : "Правило обновлено.";

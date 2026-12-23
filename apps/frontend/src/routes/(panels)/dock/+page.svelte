@@ -2,6 +2,11 @@
 	import EnqueueForm from "#lib/components/dock/EnqueueForm.svelte";
 	import EventLog from "#lib/components/dock/EventLog.svelte";
 	import QueueTables from "#lib/components/dock/QueueTables.svelte";
+	import {
+		presentDequeueState,
+		presentDockEvents,
+		presentKeyBadge,
+	} from "#lib/dock/dock-presentation";
 	import { DockStore } from "#lib/dock/dock-store.svelte";
 	import { Badge, Button } from "@sapa-tv-ru/ui-kit";
 	import { onDestroy, onMount } from "svelte";
@@ -17,6 +22,9 @@
 			: "";
 
 	const dock = new DockStore(widgetAccessKey);
+	const keyBadge = $derived(presentKeyBadge(dock.keyState));
+	const dequeueLabel = $derived(presentDequeueState(dock.dequeueState));
+	const eventViews = $derived(presentDockEvents(dock.events));
 
 	let showLog = $state(false);
 	let enqName = $state("");
@@ -37,14 +45,10 @@
 <header class="panel-header">
 	<h1>Док-панель</h1>
 	<div class="panel-header__right">
-		{#if dock.keyState}
-			<Badge tone={dock.keyState}>
+		{#if keyBadge}
+			<Badge tone={keyBadge.tone}>
 				<IconKeyRound class="icon-sm" aria-hidden="true" />
-				{dock.keyState === "ok"
-					? "ключ ок"
-					: dock.keyState === "missing"
-						? "нет ключа"
-						: "ключ неверный"}
+				{keyBadge.label}
 			</Badge>
 		{/if}
 		<Badge tone={dock.connState} dot></Badge>
@@ -74,7 +78,7 @@
 		title={dock.widgetOnline ? "" : "Виджет офлайн"}
 	>
 		<IconPlay aria-hidden="true" />
-		{dock.dequeueLabel}
+		{dequeueLabel}
 	</Button>
 	<span class="spacer"></span>
 	<Button size="sm" type="button" onclick={() => void (showLog = !showLog)}>
@@ -97,7 +101,7 @@
 />
 
 {#if showLog}
-	<EventLog events={dock.events} />
+	<EventLog events={eventViews} />
 {/if}
 
 <style>

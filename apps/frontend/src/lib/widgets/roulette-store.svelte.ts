@@ -16,7 +16,7 @@ import {
 export type RoulettePhase =
 	"idle" | "spinning" | "completed" | "error" | "denied";
 
-type ConnState = "connected" | "disconnected";
+export type RouletteConnection = "idle" | "connected" | "disconnected";
 
 export interface SpinInfo {
 	entry_id: number;
@@ -32,6 +32,17 @@ export interface TrackItem {
 	name: string;
 	rarity_id: number;
 }
+
+export type SpinState =
+	| { kind: "idle" }
+	| { kind: "spinning"; spin: SpinInfo; track: TrackItem[] }
+	| { kind: "completed"; spin: SpinInfo; track: TrackItem[] }
+	| { kind: "error"; spin: SpinInfo; track: TrackItem[] };
+
+export type RouletteState =
+	| { kind: "ready"; connection: RouletteConnection; spin: SpinState }
+	| { kind: "unavailable"; cause: "offline" | "request-failed" }
+	| { kind: "denied"; key: "missing" | "invalid" };
 
 export const TRACK_LENGTH = 56;
 const TRACK_TAIL_ITEMS = 8;
@@ -76,23 +87,18 @@ export interface RouletteStoreOptions {
 	idleAfterMs?: number;
 }
 
+function initialState(): RouletteState {
+	return {
+		kind: "ready",
+		connection: "idle",
+		spin: { kind: "idle" },
+	};
+}
+
 export class RouletteStore {
-	phase = $state<RoulettePhase>("idle");
-	stateLabel = $state("Ожидание");
-	idleText = $state("Ожидание следующего спина...");
-	conn = $state<{ state: ConnState; label: string }>({
-		state: "disconnected",
-		label: "",
-	});
-	badge = $state<{
-		cls: "ok" | "bad" | "missing";
-		label: string;
-		visible: boolean;
-	}>({ cls: "missing", label: "", visible: false });
-	spin = $state<SpinInfo | null>(null);
+	state = $state<RouletteState>(initialState());
 	slots = $state<RouletteSlotResponse[]>([]);
 	rarities = $state<RarityResponse[]>([]);
-	track = $state<TrackItem[]>([]);
 
 	private readonly accessKey: string;
 	private readonly wapiAuth: { headers: Record<string, string> };
@@ -103,7 +109,6 @@ export class RouletteStore {
 	) => SocketLike;
 
 	private ws: WsClient | null = null;
-	private keyOk = false;
 	private currentEntryId: number | null = null;
 	private idleTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -113,6 +118,25 @@ export class RouletteStore {
 		this.idleAfterMs = options.idleAfterMs ?? IDLE_AFTER_MS;
 		this.socketFactory = options.websocket;
 		this.wapiAuth = { headers: { Authorization: `Bearer ${accessKey}` } };
+	}
+
+	get phase(): RoulettePhase {
+		const state = this.state;
+		if (state.kind === "denied") return "denied";
+		if (state.kind === "unavailable") return "idle";
+		return state.spin.kind;
+	}
+
+	get spin(): SpinInfo | null {
+		const state = this.state;
+		if (state.kind !== "ready" || state.spin.kind === "idle") return null;
+		return state.spin.spin;
+	}
+
+	get track(): TrackItem[] {
+		const state = this.state;
+		if (state.kind !== "ready" || state.spin.kind === "idle") return [];
+		return state.spin.track;
 	}
 
 	start(): void {
@@ -151,48 +175,48 @@ export class RouletteStore {
 		}
 	}
 
-	setIdle(): void {
+	private setIdle(): void {
 		clearTimeout(this.idleTimer);
-		this.stateLabel = "Ожидание";
-		this.idleText = "Ожидание следующего спина...";
-		this.phase = "idle";
-		this.spin = null;
-		this.track = [];
+		this.currentEntryId = null;
+		const state = this.state;
+		if (state.kind !== "ready") return;
+		this.state = { ...state, spin: { kind: "idle" } };
 	}
 
-	failAuth(): void {
+	private failAuth(): void {
 		this.ws?.close();
 		this.ws = null;
 		clearTimeout(this.idleTimer);
-		this.setConn("disconnected", "не авторизован");
-		this.setKeyBadge(
-			this.accessKey ? "bad" : "missing",
-			this.accessKey ? "ключ неверный" : "нет ключа",
-		);
-		this.phase = "denied";
-		this.stateLabel = "Доступ запрещён";
-		this.idleText = "Ошибка подключения виджета.";
+		this.currentEntryId = null;
+		this.state = {
+			kind: "denied",
+			key: this.accessKey ? "invalid" : "missing",
+		};
 	}
 
-	private setConn(state: ConnState, label: string) {
-		this.conn = { state, label };
+	private setReadyConnection(connection: RouletteConnection): void {
+		const state = this.state;
+		if (state.kind !== "ready") return;
+		this.state = { ...state, connection };
 	}
 
-	private setKeyBadge(cls: "ok" | "bad" | "missing", label = "") {
-		this.badge = { cls, label, visible: true };
-	}
-
-	private setSpinning(data: SpinInfo) {
+	private setSpinning(data: SpinInfo): void {
+		const state = this.state;
+		if (state.kind !== "ready") return;
 		clearTimeout(this.idleTimer);
 		this.currentEntryId = data.entry_id;
-		this.stateLabel = "Крутится!";
-		this.phase = "spinning";
-		this.spin = data;
 		const winning =
 			data.slot_id != null
 				? this.slots.find((s) => s.id === data.slot_id)
 				: this.slots.find((s) => s.name === data.slot_name);
-		this.track = winning ? buildTrack(this.slots, winning.id) : [];
+		this.state = {
+			...state,
+			spin: {
+				kind: "spinning",
+				spin: data,
+				track: winning ? buildTrack(this.slots, winning.id) : [],
+			},
+		};
 		this.idleTimer = setTimeout(() => {
 			if (this.currentEntryId === data.entry_id) {
 				void wapi.complete(data.entry_id, this.wapiAuth);
@@ -201,17 +225,33 @@ export class RouletteStore {
 		}, this.autoCompleteMs);
 	}
 
-	private setCompleted() {
+	private setCompleted(): void {
 		clearTimeout(this.idleTimer);
-		this.stateLabel = "✔ Завершён";
-		this.phase = "completed";
+		const state = this.state;
+		if (state.kind !== "ready" || state.spin.kind === "idle") return;
+		this.state = {
+			...state,
+			spin: {
+				kind: "completed",
+				spin: state.spin.spin,
+				track: state.spin.track,
+			},
+		};
 		this.idleTimer = setTimeout(() => this.setIdle(), this.idleAfterMs);
 	}
 
-	private setSpinError() {
+	private setSpinError(): void {
 		clearTimeout(this.idleTimer);
-		this.stateLabel = "⚠ Ошибка";
-		this.phase = "error";
+		const state = this.state;
+		if (state.kind !== "ready" || state.spin.kind === "idle") return;
+		this.state = {
+			...state,
+			spin: {
+				kind: "error",
+				spin: state.spin.spin,
+				track: state.spin.track,
+			},
+		};
 		this.idleTimer = setTimeout(() => this.setIdle(), this.idleAfterMs);
 	}
 
@@ -219,7 +259,7 @@ export class RouletteStore {
 		const res = await wapi.list(undefined, this.wapiAuth);
 		res.match(
 			() => {
-				this.keyOk = true;
+				this.state = initialState();
 				void this.loadSlots();
 				this.connectSocket();
 			},
@@ -229,15 +269,10 @@ export class RouletteStore {
 					return;
 				}
 				if (err instanceof NetworkError || err instanceof TimeoutError) {
-					this.setConn("disconnected", "нет связи");
-					this.setKeyBadge("bad", "нет связи с сервером");
-					this.stateLabel = "Нет связи";
-					this.idleText = "Сервер недоступен.";
+					this.state = { kind: "unavailable", cause: "offline" };
 					return;
 				}
-				this.setKeyBadge("bad", "ошибка запроса");
-				this.stateLabel = "Ошибка подключения виджета";
-				this.idleText = "Ошибка подключения виджета.";
+				this.state = { kind: "unavailable", cause: "request-failed" };
 			},
 		);
 	}
@@ -262,14 +297,16 @@ export class RouletteStore {
 	}
 
 	private connectSocket() {
-		if (!this.keyOk || this.ws) return;
+		if (this.ws) return;
 		this.ws = connectWs({
 			url: WS_URL,
 			token: this.accessKey,
 			role: "widget",
 			onMessage: (m) => this.handleMessage(m),
 			onState: (state) =>
-				this.setConn(state, state === "connected" ? "подключено" : "отключено"),
+				this.setReadyConnection(
+					state === "connected" ? "connected" : "disconnected",
+				),
 			onAuthError: () => this.failAuth(),
 			socketFactory: this.socketFactory,
 		});

@@ -1,12 +1,9 @@
 <script lang="ts">
+	import type { DockEventView } from "#lib/dock/dock-presentation";
 	import { Section } from "@sapa-tv-ru/ui-kit";
 
 	interface Props {
-		events: {
-			time: string;
-			text: string;
-			cls: "start" | "complete" | "error";
-		}[];
+		events: DockEventView[];
 	}
 
 	let { events }: Props = $props();

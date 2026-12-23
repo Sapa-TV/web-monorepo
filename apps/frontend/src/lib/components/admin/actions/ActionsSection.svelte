@@ -20,6 +20,7 @@
 		Select,
 		TableWrap,
 	} from "@sapa-tv-ru/ui-kit";
+	import { normalizeApiError } from "#lib/internal/api-error";
 	import { describeApiError } from "#lib/api-error-text";
 
 	type KindType = ActionKind["type"];
@@ -39,7 +40,7 @@
 	let removeId = $state<number | null>(null);
 
 	function setError(err: unknown) {
-		error = describeApiError(err);
+		error = describeApiError(normalizeApiError(err));
 	}
 
 	async function load() {

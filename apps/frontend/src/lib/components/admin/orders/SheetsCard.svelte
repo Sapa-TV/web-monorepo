@@ -5,6 +5,7 @@
 	import IconDownload from "~icons/lucide/download";
 	import IconRefreshCw from "~icons/lucide/refresh-cw";
 	import { Alert, Button, Card, Input, Section } from "@sapa-tv-ru/ui-kit";
+	import { normalizeApiError } from "#lib/internal/api-error";
 	import { describeApiError } from "#lib/api-error-text";
 
 	let configured = $state(false);
@@ -25,7 +26,7 @@
 	);
 
 	function setError(err: unknown) {
-		error = describeApiError(err);
+		error = describeApiError(normalizeApiError(err));
 	}
 
 	async function load() {

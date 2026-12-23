@@ -36,7 +36,7 @@
 	let foundUser = $state<TwitchUserResponse | null>(null);
 
 	function setError(err: unknown) {
-		error = describeApiError(err);
+		error = describeApiError(normalizeApiError(err));
 	}
 
 	$effect(() => {
@@ -53,7 +53,9 @@
 		if (res.isErr()) {
 			foundUser = null;
 			const err = normalizeApiError(res.error);
-			if (err.kind !== ApiErrorKind.NotFound) setError(err);
+			if (err.kind !== ApiErrorKind.NotFound) {
+				error = describeApiError(err);
+			}
 		} else {
 			foundUser = res.value;
 		}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import RouletteStage from "#lib/components/widgets/RouletteStage.svelte";
+	import { rouletteView } from "#lib/widgets/roulette-presentation";
 	import { RouletteStore } from "#lib/widgets/roulette-store.svelte";
 	import { onDestroy } from "svelte";
 
@@ -10,6 +11,7 @@
 			: "";
 
 	const roulette = new RouletteStore(widgetAccessKey);
+	const view = $derived(rouletteView(roulette.state));
 
 	onDestroy(() => roulette.stop());
 	roulette.start();
@@ -19,13 +21,4 @@
 	<title>Виджет — Рулетка</title>
 </svelte:head>
 
-<RouletteStage
-	phase={roulette.phase}
-	stateLabel={roulette.stateLabel}
-	idleText={roulette.idleText}
-	spin={roulette.spin}
-	track={roulette.track}
-	rarities={roulette.rarities}
-	conn={roulette.conn}
-	badge={roulette.badge}
-/>
+<RouletteStage {view} rarities={roulette.rarities} />

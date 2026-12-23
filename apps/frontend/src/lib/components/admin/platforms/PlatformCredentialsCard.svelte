@@ -41,7 +41,7 @@
 	const POLL_MAX_TRIES = 100;
 
 	function setError(err: unknown) {
-		error = describeApiError(err);
+		error = describeApiError(normalizeApiError(err));
 	}
 
 	async function fetchConfigured(): Promise<boolean | ApiError> {
@@ -53,7 +53,7 @@
 	async function load(): Promise<void> {
 		const result = await fetchConfigured();
 		if (result instanceof ApiError) {
-			setError(result);
+			error = describeApiError(result);
 			return;
 		}
 		configured = result;
