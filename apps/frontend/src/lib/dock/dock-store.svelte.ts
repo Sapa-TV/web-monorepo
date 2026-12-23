@@ -14,7 +14,12 @@ import {
 export type KeyState = "unknown" | "ok" | "missing" | "bad";
 
 export type DockConnection =
-	{ kind: "connected"; widgetOnline: boolean } | { kind: "disconnected" };
+	| {
+			kind: "connected";
+			widgetOnline: boolean;
+			overlayOnline: boolean;
+	  }
+	| { kind: "disconnected" };
 
 export type DequeueState =
 	| { kind: "initial" }
@@ -76,6 +81,10 @@ export class DockStore {
 
 	widgetOnline = $derived(
 		this.connection.kind === "connected" && this.connection.widgetOnline,
+	);
+
+	overlayOnline = $derived(
+		this.connection.kind === "connected" && this.connection.overlayOnline,
 	);
 
 	active = $derived(
@@ -248,7 +257,11 @@ export class DockStore {
 			onState: (state) => {
 				this.connection =
 					state === "connected"
-						? { kind: "connected", widgetOnline: false }
+						? {
+								kind: "connected",
+								widgetOnline: false,
+								overlayOnline: false,
+							}
 						: { kind: "disconnected" };
 			},
 			onAuthError: () => {
@@ -268,6 +281,7 @@ export class DockStore {
 					this.connection = {
 						kind: "connected",
 						widgetOnline: (d.widget_count ?? 0) > 0,
+						overlayOnline: (d.overlay_count ?? 0) > 0,
 					};
 				}
 				break;

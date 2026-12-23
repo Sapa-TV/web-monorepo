@@ -1,25 +1,18 @@
-export type WsRole = "dock" | "widget";
+import type {
+	PublicWsServerMessage,
+	WsAuthRole,
+	WsClientMessage,
+	WsServerMessage,
+} from "./generated/protocol";
 
-export type WsClientMessage =
-	| { type: "auth"; token: string; role: WsRole }
-	| { type: "complete"; entry_id: number };
+export type {
+	PublicWsServerMessage,
+	WsAuthRole,
+	WsClientMessage,
+	WsServerMessage,
+} from "./generated/protocol";
 
-export type WsServerMessage =
-	| { type: "auth_ok" }
-	| { type: "auth_err" }
-	| { type: "complete_ok"; entry_id: number }
-	| { type: "complete_err"; entry_id: number; error: string }
-	| { type: "presence"; dock?: boolean; widget_count?: number }
-	| {
-			type: "spin_started";
-			entry_id?: number;
-			slot_id?: number;
-			slot_name?: string;
-			slot_rarity?: string;
-			user_name?: string;
-	  }
-	| { type: "spin_completed"; entry_id?: number }
-	| { type: "spin_error"; entry_id?: number };
+export type WsRole = WsAuthRole;
 
 export interface SocketLike {
 	send(data: string): void;
@@ -32,27 +25,50 @@ export interface SocketLike {
 
 export type WsState = "connected" | "disconnected";
 
-export interface WsClientOptions {
+interface WsTransportOptions<TMessage> {
 	url: string;
-	token: string;
-	role: WsRole;
-	onMessage: (message: WsServerMessage) => void;
+	onMessage: (message: TMessage) => void;
 	onState?: (state: WsState) => void;
-	onAuthError?: () => void;
 	socketFactory?: new (url: string) => SocketLike;
 	retryBaseMs?: number;
 	retryMaxMs?: number;
 }
+
+export interface WsPrivateClientOptions
+	extends WsTransportOptions<WsServerMessage> {
+	token: string;
+	role: WsRole;
+	onAuthError?: () => void;
+}
+
+export type WsPublicClientOptions = WsTransportOptions<PublicWsServerMessage>;
 
 export interface WsClient {
 	send(message: WsClientMessage): void;
 	close(): void;
 }
 
+export interface WsPublicClient {
+	close(): void;
+}
+
+interface AuthHandshake {
+	token: string;
+	role: WsRole;
+	onAuthError?: () => void;
+}
+
+interface TransportOptions extends WsTransportOptions<{ type: string }> {
+	auth?: AuthHandshake;
+}
+
 const DEFAULT_RETRY_BASE_MS = 1_000;
 const DEFAULT_RETRY_MAX_MS = 15_000;
 
-export function connectWs(options: WsClientOptions): WsClient {
+function connectTransport(options: TransportOptions): {
+	sendRaw: (message: unknown) => void;
+	close: () => void;
+} {
 	const factory =
 		options.socketFactory ??
 		(globalThis.WebSocket as unknown as new (
@@ -71,28 +87,34 @@ export function connectWs(options: WsClientOptions): WsClient {
 		socket = ws;
 		ws.onopen = () => {
 			options.onState?.("connected");
-			ws.send(
-				JSON.stringify({
-					type: "auth",
-					token: options.token,
-					role: options.role,
-				}),
-			);
+			if (options.auth) {
+				ws.send(
+					JSON.stringify({
+						type: "auth",
+						token: options.auth.token,
+						role: options.auth.role,
+					}),
+				);
+			} else {
+				retryMs = retryBaseMs;
+			}
 		};
 		ws.onmessage = (e) => {
-			let parsed: WsServerMessage;
+			let parsed: { type: string };
 			try {
-				parsed = JSON.parse(e.data) as WsServerMessage;
+				parsed = JSON.parse(e.data) as { type: string };
 			} catch {
 				console.warn("ws-client: malformed message dropped");
 				return;
 			}
-			if (parsed.type === "auth_ok") retryMs = retryBaseMs;
-			if (parsed.type === "auth_err") {
-				rejected = true;
-				options.onMessage(parsed);
-				options.onAuthError?.();
-				return;
+			if (options.auth) {
+				if (parsed.type === "auth_ok") retryMs = retryBaseMs;
+				if (parsed.type === "auth_err") {
+					rejected = true;
+					options.onMessage(parsed);
+					options.auth.onAuthError?.();
+					return;
+				}
 			}
 			options.onMessage(parsed);
 		};
@@ -110,7 +132,7 @@ export function connectWs(options: WsClientOptions): WsClient {
 	connect();
 
 	return {
-		send: (message) => {
+		sendRaw: (message) => {
 			socket?.send(JSON.stringify(message));
 		},
 		close: () => {
@@ -122,5 +144,41 @@ export function connectWs(options: WsClientOptions): WsClient {
 				socket = null;
 			}
 		},
+	};
+}
+
+export function connectWs(options: WsPrivateClientOptions): WsClient {
+	const transport = connectTransport({
+		url: options.url,
+		onMessage: (message) => options.onMessage(message as WsServerMessage),
+		onState: options.onState,
+		socketFactory: options.socketFactory,
+		retryBaseMs: options.retryBaseMs,
+		retryMaxMs: options.retryMaxMs,
+		auth: {
+			token: options.token,
+			role: options.role,
+			onAuthError: options.onAuthError,
+		},
+	});
+	return {
+		send: (message) => transport.sendRaw(message),
+		close: transport.close,
+	};
+}
+
+export function connectPublicWs(
+	options: WsPublicClientOptions,
+): WsPublicClient {
+	const transport = connectTransport({
+		url: options.url,
+		onMessage: (message) => options.onMessage(message as PublicWsServerMessage),
+		onState: options.onState,
+		socketFactory: options.socketFactory,
+		retryBaseMs: options.retryBaseMs,
+		retryMaxMs: options.retryMaxMs,
+	});
+	return {
+		close: transport.close,
 	};
 }

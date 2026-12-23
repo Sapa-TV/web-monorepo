@@ -17,6 +17,7 @@ import {
   LinkPlatformRequest,
   NextResponse,
   PlatformResponse,
+  PublicRouletteResponse,
   QueueEntryId,
   QueueEntryResponse,
   QueueListResponse,
@@ -46,6 +47,20 @@ export class Wapi<
   listPlatforms = (params: RequestParams = {}) =>
     this.request<PlatformResponse[], any>({
       path: `/wapi/platforms`,
+      method: "GET",
+      format: "json",
+      ...params,
+    });
+  /**
+   * No description
+   *
+   * @tags roulette
+   * @name GetPublicRoulette
+   * @request GET:/wapi/public/roulette
+   */
+  getPublicRoulette = (params: RequestParams = {}) =>
+    this.request<PublicRouletteResponse, any>({
+      path: `/wapi/public/roulette`,
       method: "GET",
       format: "json",
       ...params,

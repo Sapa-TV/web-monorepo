@@ -6,6 +6,13 @@
 	"author": "Th0rN13",
 	"license": "MIT",
 	"type": "module",
+	"scripts": {
+		"build": "node ./scripts/generate.mjs",
+		"check:generated": "node ./scripts/generate.mjs --check"
+	},
+	"devDependencies": {
+		"swagger-typescript-api": "^13.12.6"
+	},
 	"main": "./src/index.ts",
 	"types": "./src/index.ts",
 	"exports": {

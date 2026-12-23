@@ -3,51 +3,17 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use better_tokio_select::tokio_select;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use subtle::ConstantTimeEq;
 use tokio::sync::broadcast;
 
 use composition::presence::{PresenceSnapshot, WsClientRole};
 use composition::state::AppState;
-use model::queue::entry::QueueEntryId;
+use domain::queue::events::SpinEvent;
 
-#[derive(Debug, Deserialize)]
-#[serde(tag = "type")]
-#[non_exhaustive]
-enum ClientMessage {
-    #[serde(rename = "auth")]
-    Auth { token: String, role: WsClientRole },
-    #[serde(rename = "complete")]
-    Complete { entry_id: QueueEntryId },
-}
-
-#[derive(Debug, Serialize)]
-#[serde(tag = "type")]
-#[non_exhaustive]
-enum ServerMessage {
-    #[serde(rename = "auth_ok")]
-    AuthOk,
-    #[serde(rename = "auth_err")]
-    AuthErr,
-    #[serde(rename = "complete_ok")]
-    CompleteOk { entry_id: QueueEntryId },
-    #[serde(rename = "complete_err")]
-    CompleteErr {
-        entry_id: QueueEntryId,
-        error: String,
-    },
-    #[serde(rename = "presence")]
-    Presence { dock: bool, widget_count: usize },
-}
-
-impl ServerMessage {
-    fn presence(snapshot: PresenceSnapshot) -> Self {
-        Self::Presence {
-            dock: snapshot.dock > 0,
-            widget_count: snapshot.widget,
-        }
-    }
-}
+use crate::widget_api::protocol::{
+    PublicWsServerMessage, WsAuthRole, WsClientMessage, WsServerMessage,
+};
 
 fn validate_token(state: &AppState, token: &str) -> bool {
     token
@@ -56,19 +22,82 @@ fn validate_token(state: &AppState, token: &str) -> bool {
         .into()
 }
 
-async fn handle_message(state: &AppState, msg: ClientMessage) -> ServerMessage {
+fn presence_message(snapshot: PresenceSnapshot) -> WsServerMessage {
+    WsServerMessage::Presence {
+        dock: snapshot.dock > 0,
+        widget_count: snapshot.widget,
+        overlay_count: snapshot.overlay,
+    }
+}
+
+fn client_role(role: WsAuthRole) -> WsClientRole {
+    match role {
+        WsAuthRole::Dock => WsClientRole::Dock,
+        WsAuthRole::Widget => WsClientRole::Widget,
+    }
+}
+
+fn public_event(event: &SpinEvent) -> Option<PublicWsServerMessage> {
+    match event {
+        SpinEvent::Started {
+            entry_id,
+            slot_id,
+            slot_name,
+            slot_rarity,
+            user_name,
+        } => Some(PublicWsServerMessage::SpinStarted {
+            entry_id: *entry_id,
+            slot_id: *slot_id,
+            slot_name: slot_name.clone(),
+            slot_rarity: slot_rarity.clone(),
+            user_name: user_name.clone(),
+        }),
+        SpinEvent::Completed { entry_id } => Some(PublicWsServerMessage::SpinCompleted {
+            entry_id: *entry_id,
+        }),
+        SpinEvent::Error { entry_id } => Some(PublicWsServerMessage::SpinError {
+            entry_id: *entry_id,
+        }),
+    }
+}
+
+fn private_event(event: &SpinEvent) -> WsServerMessage {
+    match event {
+        SpinEvent::Started {
+            entry_id,
+            slot_id,
+            slot_name,
+            slot_rarity,
+            user_name,
+        } => WsServerMessage::SpinStarted {
+            entry_id: *entry_id,
+            slot_id: *slot_id,
+            slot_name: slot_name.clone(),
+            slot_rarity: slot_rarity.clone(),
+            user_name: user_name.clone(),
+        },
+        SpinEvent::Completed { entry_id } => WsServerMessage::SpinCompleted {
+            entry_id: *entry_id,
+        },
+        SpinEvent::Error { entry_id } => WsServerMessage::SpinError {
+            entry_id: *entry_id,
+        },
+    }
+}
+
+async fn handle_message(state: &AppState, msg: WsClientMessage) -> WsServerMessage {
     match msg {
-        ClientMessage::Auth { token, .. } => {
+        WsClientMessage::Auth { token, .. } => {
             if validate_token(state, &token) {
-                ServerMessage::AuthOk
+                WsServerMessage::AuthOk
             } else {
-                ServerMessage::AuthErr
+                WsServerMessage::AuthErr
             }
         }
-        ClientMessage::Complete { entry_id } => {
+        WsClientMessage::Complete { entry_id } => {
             match state.queue_service.complete(entry_id).await {
-                Ok(()) => ServerMessage::CompleteOk { entry_id },
-                Err(e) => ServerMessage::CompleteErr {
+                Ok(()) => WsServerMessage::CompleteOk { entry_id },
+                Err(e) => WsServerMessage::CompleteErr {
                     entry_id,
                     error: e.to_string(),
                 },
@@ -77,21 +106,31 @@ async fn handle_message(state: &AppState, msg: ClientMessage) -> ServerMessage {
     }
 }
 
-pub async fn ws_handler(ws: WebSocketUpgrade, State(state): State<AppState>) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_socket(socket, state))
+pub async fn private_ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_private_socket(socket, state))
 }
 
-async fn handle_socket(mut socket: WebSocket, state: AppState) {
+pub async fn public_ws_handler(
+    ws: WebSocketUpgrade,
+    State(state): State<AppState>,
+) -> impl IntoResponse {
+    ws.on_upgrade(move |socket| handle_public_socket(socket, state))
+}
+
+async fn handle_private_socket(mut socket: WebSocket, state: AppState) {
     let Some(Ok(Message::Text(text))) = socket.recv().await else {
         return;
     };
-    let Ok(msg) = serde_json::from_str::<ClientMessage>(&text) else {
+    let Ok(msg) = serde_json::from_str::<WsClientMessage>(&text) else {
         return;
     };
-    let ClientMessage::Auth { role, .. } = &msg else {
+    let WsClientMessage::Auth { role, .. } = &msg else {
         return;
     };
-    let role = *role;
+    let role = client_role(*role);
     let reply = handle_message(&state, msg).await;
     let Ok(json) = serde_json::to_string(&reply) else {
         return;
@@ -99,27 +138,27 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
     if socket.send(Message::Text(json.into())).await.is_err() {
         return;
     }
-    if !matches!(reply, ServerMessage::AuthOk) {
+    if !matches!(reply, WsServerMessage::AuthOk) {
         return;
     }
 
     let _presence_guard = state.presence.add(role);
     let mut presence_rx = state.presence.subscribe();
-    let initial = ServerMessage::presence(state.presence.snapshot());
+    let initial = presence_message(state.presence.snapshot());
     if !send_json(&mut socket, &initial).await {
         return;
     }
 
     let mut rx = state.event_publisher.subscribe();
 
-    tracing::info!(role = role.as_ref(), "ws client connected");
+    tracing::info!(role = role.as_ref(), "private ws client connected");
 
     loop {
         tokio_select!(match .. {
             .. if let changed = presence_rx.changed() => match changed {
                 Ok(()) => {
                     let snapshot = *presence_rx.borrow_and_update();
-                    if !send_json(&mut socket, &ServerMessage::presence(snapshot)).await {
+                    if !send_json(&mut socket, &presence_message(snapshot)).await {
                         break;
                     }
                 }
@@ -127,10 +166,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
             },
             .. if let result = rx.recv() => match result {
                 Ok(event) => {
-                    let Ok(json) = serde_json::to_string(&*event) else {
-                        break;
-                    };
-                    if socket.send(Message::Text(json.into())).await.is_err() {
+                    if !send_json(&mut socket, &private_event(&event)).await {
                         break;
                     }
                 }
@@ -141,14 +177,11 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
             },
             .. if let msg = socket.recv() => match msg {
                 Some(Ok(Message::Text(text))) => {
-                    let Ok(msg) = serde_json::from_str::<ClientMessage>(&text) else {
+                    let Ok(msg) = serde_json::from_str::<WsClientMessage>(&text) else {
                         continue;
                     };
                     let reply = handle_message(&state, msg).await;
-                    let Ok(json) = serde_json::to_string(&reply) else {
-                        continue;
-                    };
-                    if socket.send(Message::Text(json.into())).await.is_err() {
+                    if !send_json(&mut socket, &reply).await {
                         break;
                     }
                 }
@@ -159,18 +192,56 @@ async fn handle_socket(mut socket: WebSocket, state: AppState) {
         })
     }
 
-    tracing::debug!(role = role.as_ref(), "ws client disconnected");
+    tracing::debug!(role = role.as_ref(), "private ws client disconnected");
 }
 
-async fn send_json(socket: &mut WebSocket, message: &ServerMessage) -> bool {
+async fn handle_public_socket(mut socket: WebSocket, state: AppState) {
+    let _presence_guard = state.presence.add(WsClientRole::Overlay);
+    let mut rx = state.event_publisher.subscribe();
+
+    tracing::info!("public ws client connected");
+
+    loop {
+        tokio_select!(match .. {
+            .. if let result = rx.recv() => match result {
+                Ok(event) => {
+                    let Some(message) = public_event(&event) else {
+                        continue;
+                    };
+                    if !send_json(&mut socket, &message).await {
+                        break;
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(n)) => {
+                    tracing::warn!("public ws client lagged, skipped {n} events");
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            },
+            .. if let msg = socket.recv() => match msg {
+                Some(Ok(Message::Text(_))) => continue,
+                Some(Ok(Message::Close(_))) | None => break,
+                Some(Err(_)) => break,
+                _ => {}
+            },
+        })
+    }
+
+    tracing::debug!("public ws client disconnected");
+}
+
+async fn send_json<T: Serialize>(socket: &mut WebSocket, message: &T) -> bool {
     match serde_json::to_string(message) {
         Ok(json) => socket.send(Message::Text(json.into())).await.is_ok(),
         Err(_) => false,
     }
 }
 
+pub fn private_router() -> axum::Router<AppState> {
+    axum::Router::new().route("/ws", get(private_ws_handler))
+}
+
 pub fn public_router() -> axum::Router<AppState> {
-    axum::Router::new().route("/ws", get(ws_handler))
+    axum::Router::new().route("/public/ws", get(public_ws_handler))
 }
 
 #[cfg(test)]

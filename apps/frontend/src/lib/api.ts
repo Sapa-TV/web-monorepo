@@ -15,6 +15,8 @@ export const wapi = createWapi(httpOrigin);
 
 export const WS_URL = `${defaultOrigin}${WAPI_BASE}/ws`;
 
+export const PUBLIC_WS_URL = `${defaultOrigin}${WAPI_BASE}/public/ws`;
+
 export type { QueueStats } from "@sapa-tv-ru/api-client";
 export type { QueueEntryResponse as QueueEntry } from "@sapa-tv-ru/api-client";
 export type { PresenceResponse } from "@sapa-tv-ru/api-client";

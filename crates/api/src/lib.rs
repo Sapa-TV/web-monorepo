@@ -36,7 +36,14 @@ use utoipa_axum::router::OpenApiRouter;
         (name = "push", description = "Web push subscriptions"),
         (name = "admin", description = "Administrative endpoints"),
         (name = "system", description = "Service health and version")
-    )
+    ),
+    components(schemas(
+        widget_api::protocol::WsAuthRole,
+        widget_api::protocol::WsClientMessage,
+        widget_api::protocol::WsServerMessage,
+        widget_api::protocol::PublicWsServerMessage,
+        widget_api::protocol::PublicRouletteResponse
+    ))
 )]
 #[non_exhaustive]
 pub struct ApiDoc;

@@ -10,6 +10,11 @@
  * ---------------------------------------------------------------
  */
 
+export enum WsAuthRole {
+  Dock = "dock",
+  Widget = "widget",
+}
+
 export enum VipStatus {
   Active = "active",
   Done = "done",
@@ -295,8 +300,50 @@ export interface PlatformResponse {
 export interface PresenceResponse {
   dock_connected: boolean;
   /** @min 0 */
+  overlay_count: number;
+  /** @min 0 */
   widget_count: number;
 }
+
+export interface PublicRouletteRarityResponse {
+  color: string;
+  id: RarityId;
+  image: string;
+}
+
+export interface PublicRouletteResponse {
+  rarities: PublicRouletteRarityResponse[];
+  slots: PublicRouletteSlotResponse[];
+}
+
+export interface PublicRouletteSlotResponse {
+  id: RouletteSlotId;
+  name: string;
+  rarity_id: RarityId;
+  /**
+   * @format int64
+   * @min 0
+   */
+  weight: number;
+}
+
+export type PublicWsServerMessage =
+  | {
+      entry_id: QueueEntryId;
+      slot_id: RouletteSlotId;
+      slot_name: string;
+      slot_rarity: string;
+      type: "spin_started";
+      user_name: string;
+    }
+  | {
+      entry_id: QueueEntryId;
+      type: "spin_completed";
+    }
+  | {
+      entry_id: QueueEntryId;
+      type: "spin_error";
+    };
 
 export interface PushConfigResponse {
   enabled: boolean;
@@ -678,3 +725,55 @@ export interface VkVideoLiveAuthStartResponse {
 export interface WidgetAccessKeyResponse {
   widget_access_key: string;
 }
+
+export type WsClientMessage =
+  | {
+      role: WsAuthRole;
+      token: string;
+      type: "auth";
+    }
+  | {
+      entry_id: QueueEntryId;
+      type: "complete";
+    };
+
+export type WsServerMessage =
+  | {
+      type: "auth_ok";
+    }
+  | {
+      type: "auth_err";
+    }
+  | {
+      entry_id: QueueEntryId;
+      type: "complete_ok";
+    }
+  | {
+      entry_id: QueueEntryId;
+      error: string;
+      type: "complete_err";
+    }
+  | {
+      dock: boolean;
+      /** @min 0 */
+      overlay_count: number;
+      type: "presence";
+      /** @min 0 */
+      widget_count: number;
+    }
+  | {
+      entry_id: QueueEntryId;
+      slot_id: RouletteSlotId;
+      slot_name: string;
+      slot_rarity: string;
+      type: "spin_started";
+      user_name: string;
+    }
+  | {
+      entry_id: QueueEntryId;
+      type: "spin_completed";
+    }
+  | {
+      entry_id: QueueEntryId;
+      type: "spin_error";
+    };

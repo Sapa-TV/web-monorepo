@@ -1,15 +1,15 @@
 <script lang="ts">
 	import {
 		TRACK_WIN_INDEX,
+		type RouletteRarityDisplay,
 		type TrackItem,
-	} from "#lib/widgets/roulette-store.svelte";
+	} from "#lib/widgets/roulette-display.svelte";
 	import type { RouletteView } from "#lib/widgets/roulette-presentation";
 	import RouletteTrackItem from "./RouletteTrackItem.svelte";
-	import type { RarityResponse } from "@sapa-tv-ru/api-client";
 
 	interface Props {
 		view: RouletteView;
-		rarities: RarityResponse[];
+		rarities: RouletteRarityDisplay[];
 	}
 
 	let { view, rarities }: Props = $props();
@@ -42,7 +42,7 @@
 			: [],
 	);
 
-	function rarityOf(rarityId: number): RarityResponse | undefined {
+	function rarityOf(rarityId: number): RouletteRarityDisplay | undefined {
 		return rarities.find((r) => r.id === rarityId);
 	}
 

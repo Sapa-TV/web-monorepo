@@ -1,16 +1,11 @@
 use std::future::Future;
 
-use serde::Serialize;
-
 use crate::error::event::EventError;
 use model::queue::entry::QueueEntryId;
 use model::roulette::slot::RouletteSlotId;
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "type")]
-#[non_exhaustive]
+#[derive(Debug, Clone)]
 pub enum SpinEvent {
-    #[serde(rename = "spin_started")]
     Started {
         entry_id: QueueEntryId,
         slot_id: RouletteSlotId,
@@ -18,10 +13,12 @@ pub enum SpinEvent {
         slot_rarity: String,
         user_name: String,
     },
-    #[serde(rename = "spin_completed")]
-    Completed { entry_id: QueueEntryId },
-    #[serde(rename = "spin_error")]
-    Error { entry_id: QueueEntryId },
+    Completed {
+        entry_id: QueueEntryId,
+    },
+    Error {
+        entry_id: QueueEntryId,
+    },
 }
 
 pub trait SpinEventPublisher: Send + Sync {

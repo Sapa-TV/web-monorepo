@@ -16,9 +16,10 @@ plain CSS with custom-property tokens. No UI framework.
 - Зрители канала Sapa TV: заходят посмотреть/найти трансляцию, открыть ссылки на
   Twitch, VK Video и YouTube, попасть на страницу прямой трансляции с плеером и
   чатом.
-- Стример (админ): использует док-панель и OBS-виджет «Рулетка» для управления
-  очередью раздачи и её отображения в эфире. Эти две поверхности доступны только
-  по ключу `?widget_access_key=` и не предназначены зрителям.
+- Стример (админ) управляет очередью раздачи и её отображением в эфире.
+  Док-панель и приватный виджет «Рулетка» доступны только по ключу
+  `?widget_access_key=` и не предназначены зрителям. Публичный оверлей
+  `/overlay` открывается без ключа и только показывает спин.
 
 ## Product Purpose
 
@@ -39,12 +40,15 @@ sapa-tv.ru — небольшой персональный хаб канала �
   лаунчер «скоро открытие» с кнопками на каналы.
 - Прямой эфир открывается на `/stream`: FLV-поток через mpegts.js + чат Twitch
   iframe, кнопки донатов.
-- Раздача: очередь `/wapi/queue` (REST) + события через WebSocket `/wapi/ws`
-  (`spin_started`, `spin_completed`, `spin_error`). Слоты имеют редкость (common
-  / uncommon / rare / mythical / legendary / track-ы).
+- Раздача: очередь `/wapi/queue` (REST) + приватные события через WebSocket
+  `/wapi/ws`; публичный оверлей читает `/wapi/public/roulette` и
+  `/wapi/public/ws` без ключа (`spin_started`, `spin_completed`, `spin_error`).
+  Слоты имеют редкость (common / uncommon / rare / mythical / legendary /
+  track-ы).
 - Док-панель `/dock`: управление очередью (dequeue, complete, cancel, добавить,
-  лог). Виджет `/roulette`: отображение спина в OBS. Обе только с
-  `?widget_access_key=КЛЮЧ`.
+  лог). Приватный виджет `/roulette`: отображение спина в OBS с ключом
+  `?widget_access_key=КЛЮЧ`. Публичный оверлей `/overlay`: тот же показ без
+  ключа и без управления.
 - API на `localhost:3000` (в dev); планируются и другие страницы канала.
 
 ## Capabilities and Constraints

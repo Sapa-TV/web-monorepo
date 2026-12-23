@@ -129,9 +129,11 @@ async fn presence_reflects_connected_ws_clients() {
         serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(body["dock_connected"], false);
     assert_eq!(body["widget_count"], 0);
+    assert_eq!(body["overlay_count"], 0);
 
     {
         let _widget = state.presence.add(WsClientRole::Widget);
+        let _overlay = state.presence.add(WsClientRole::Overlay);
         let _dock = state.presence.add(WsClientRole::Dock);
 
         let response = get_presence(cookie, app).await.unwrap();
@@ -141,6 +143,7 @@ async fn presence_reflects_connected_ws_clients() {
                 .unwrap();
         assert_eq!(body["dock_connected"], true);
         assert_eq!(body["widget_count"], 1);
+        assert_eq!(body["overlay_count"], 1);
     }
 }
 

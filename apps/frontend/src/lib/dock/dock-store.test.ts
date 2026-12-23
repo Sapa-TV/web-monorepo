@@ -253,16 +253,51 @@ describe("DockStore", () => {
 		});
 	});
 
-	it("presence message toggles widget online flag", async () => {
+	it("presence message toggles widget and overlay online flags", async () => {
 		const store = createStore();
 		await startStore(store);
 		lastSocket().open();
 
-		lastSocket().emit({ type: "presence", widget_count: 2 });
+		lastSocket().emit({
+			type: "presence",
+			dock: true,
+			widget_count: 2,
+			overlay_count: 0,
+		});
 		expect(store.widgetOnline).toBe(true);
+		expect(store.overlayOnline).toBe(false);
 
-		lastSocket().emit({ type: "presence", widget_count: 0 });
+		lastSocket().emit({
+			type: "presence",
+			dock: true,
+			widget_count: 0,
+			overlay_count: 1,
+		});
 		expect(store.widgetOnline).toBe(false);
+		expect(store.overlayOnline).toBe(true);
+	});
+
+	it("presence is advisory and does not block dequeue calls", async () => {
+		mocked.dequeueNext.mockReturnValue(
+			okAsync({
+				entry: entry({ id: 5, status: "Spinning" }),
+				slot: { id: 1, name: "Джекпот" },
+			}),
+		);
+
+		const store = createStore();
+		await startStore(store);
+		lastSocket().open();
+		lastSocket().emit({
+			type: "presence",
+			dock: true,
+			widget_count: 0,
+			overlay_count: 0,
+		});
+
+		await store.dequeueNext();
+
+		expect(mocked.dequeueNext).toHaveBeenCalledTimes(1);
 	});
 
 	it("spin messages log events and refresh entries", async () => {
@@ -276,8 +311,10 @@ describe("DockStore", () => {
 		lastSocket().emit({
 			type: "spin_started",
 			entry_id: 4,
-			user_name: "u",
+			slot_id: 1,
 			slot_name: "s",
+			slot_rarity: "common",
+			user_name: "u",
 		});
 		await vi.advanceTimersByTimeAsync(0);
 

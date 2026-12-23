@@ -7,6 +7,7 @@
 
 	let dockConnected = $state(false);
 	let widgetCount = $state(0);
+	let overlayCount = $state(0);
 	let loaded = $state(false);
 
 	async function loadPresence() {
@@ -14,6 +15,7 @@
 		if (res.isErr()) return;
 		dockConnected = res.value.dock_connected;
 		widgetCount = res.value.widget_count;
+		overlayCount = res.value.overlay_count;
 		loaded = true;
 	}
 
@@ -41,6 +43,12 @@
 					<span class="presence-label">Виджет</span>
 					<Badge tone={widgetCount > 0 ? "ok" : "bad"}>
 						{widgetCount > 0 ? "онлайн" : "офлайн"}
+					</Badge>
+				</li>
+				<li>
+					<span class="presence-label">Оверлей</span>
+					<Badge tone={overlayCount > 0 ? "ok" : "bad"}>
+						{overlayCount > 0 ? "онлайн" : "офлайн"}
 					</Badge>
 				</li>
 			</ul>

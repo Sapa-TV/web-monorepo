@@ -35,6 +35,21 @@ fn multiple_widgets_counted() {
     assert_eq!(presence.snapshot().widget, 0);
 }
 
+#[test]
+fn overlays_are_counted_separately_from_widgets_and_never_as_dock() {
+    let presence = Presence::new();
+
+    let widget = presence.add(WsClientRole::Widget);
+    let overlay = presence.add(WsClientRole::Overlay);
+    assert_eq!(presence.snapshot(), PresenceSnapshot::new(0, 1, 1));
+
+    drop(widget);
+    assert_eq!(presence.snapshot(), PresenceSnapshot::new(0, 0, 1));
+
+    drop(overlay);
+    assert_eq!(presence.snapshot(), PresenceSnapshot::default());
+}
+
 #[tokio::test]
 async fn subscribers_notified_on_changes_only() {
     let presence = Presence::new();
@@ -42,15 +57,15 @@ async fn subscribers_notified_on_changes_only() {
 
     let dock_guard = presence.add(WsClientRole::Dock);
     rx.changed().await.unwrap();
-    assert_eq!(*rx.borrow(), PresenceSnapshot::new(1, 0));
+    assert_eq!(*rx.borrow(), PresenceSnapshot::new(1, 0, 0));
 
     let widget_guard = presence.add(WsClientRole::Widget);
     rx.changed().await.unwrap();
-    assert_eq!(*rx.borrow(), PresenceSnapshot::new(1, 1));
+    assert_eq!(*rx.borrow(), PresenceSnapshot::new(1, 1, 0));
 
     drop(dock_guard);
     rx.changed().await.unwrap();
-    assert_eq!(*rx.borrow(), PresenceSnapshot::new(0, 1));
+    assert_eq!(*rx.borrow(), PresenceSnapshot::new(0, 1, 0));
 
     drop(widget_guard);
     rx.changed().await.unwrap();

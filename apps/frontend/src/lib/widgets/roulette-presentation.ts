@@ -2,7 +2,7 @@ import type {
 	RouletteState,
 	SpinInfo,
 	TrackItem,
-} from "./roulette-store.svelte";
+} from "./roulette-display.svelte";
 
 export type RouletteStageView =
 	| { kind: "idle" }

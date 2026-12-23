@@ -24,6 +24,15 @@
 			],
 			"outputs": ["generated/**/*"]
 		},
+		"@sapa-tv-ru/ws-client#build": {
+			"dependsOn": ["^build"],
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"../../generated/openapi.json",
+				"scripts/**/*"
+			],
+			"outputs": ["src/generated/**/*"]
+		},
 		"check": {
 			"dependsOn": ["^build"],
 			"outputs": [".svelte-kit/**"]

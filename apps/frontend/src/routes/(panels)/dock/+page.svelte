@@ -56,6 +56,9 @@
 			<Badge tone={dock.widgetOnline ? "connected" : "disconnected"}>
 				виджет {dock.widgetOnline ? "онлайн" : "офлайн"}
 			</Badge>
+			<Badge tone={dock.overlayOnline ? "connected" : "disconnected"}>
+				оверлей {dock.overlayOnline ? "онлайн" : "офлайн"}
+			</Badge>
 		{/if}
 		<Button
 			size="sm"
@@ -74,8 +77,7 @@
 		variant="primary"
 		type="button"
 		onclick={() => void dock.dequeueNext()}
-		disabled={dock.dequeueBusy || !dock.widgetOnline}
-		title={dock.widgetOnline ? "" : "Виджет офлайн"}
+		disabled={dock.dequeueBusy}
 	>
 		<IconPlay aria-hidden="true" />
 		{dequeueLabel}

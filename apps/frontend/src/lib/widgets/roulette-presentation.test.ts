@@ -6,7 +6,7 @@ import type {
 	SpinInfo,
 	SpinState,
 	TrackItem,
-} from "./roulette-store.svelte";
+} from "./roulette-display.svelte";
 
 const spin: SpinInfo = {
 	entry_id: 7,

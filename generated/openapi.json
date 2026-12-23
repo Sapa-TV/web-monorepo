@@ -1982,6 +1982,26 @@
         }
       }
     },
+    "/wapi/public/roulette": {
+      "get": {
+        "tags": [
+          "roulette"
+        ],
+        "operationId": "get_public_roulette",
+        "responses": {
+          "200": {
+            "description": "Public roulette display data",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicRouletteResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/wapi/queue": {
       "get": {
         "tags": [
@@ -3346,17 +3366,161 @@
         "type": "object",
         "required": [
           "dock_connected",
-          "widget_count"
+          "widget_count",
+          "overlay_count"
         ],
         "properties": {
           "dock_connected": {
             "type": "boolean"
+          },
+          "overlay_count": {
+            "type": "integer",
+            "minimum": 0
           },
           "widget_count": {
             "type": "integer",
             "minimum": 0
           }
         }
+      },
+      "PublicRouletteRarityResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "image",
+          "color"
+        ],
+        "properties": {
+          "color": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/RarityId"
+          },
+          "image": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicRouletteResponse": {
+        "type": "object",
+        "required": [
+          "slots",
+          "rarities"
+        ],
+        "properties": {
+          "rarities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicRouletteRarityResponse"
+            }
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicRouletteSlotResponse"
+            }
+          }
+        }
+      },
+      "PublicRouletteSlotResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "rarity_id",
+          "weight"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/RouletteSlotId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rarity_id": {
+            "$ref": "#/components/schemas/RarityId"
+          },
+          "weight": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "PublicWsServerMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "entry_id",
+              "slot_id",
+              "slot_name",
+              "slot_rarity",
+              "user_name",
+              "type"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/components/schemas/QueueEntryId"
+              },
+              "slot_id": {
+                "$ref": "#/components/schemas/RouletteSlotId"
+              },
+              "slot_name": {
+                "type": "string"
+              },
+              "slot_rarity": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "spin_started"
+                ]
+              },
+              "user_name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entry_id",
+              "type"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/components/schemas/QueueEntryId"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "spin_completed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entry_id",
+              "type"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/components/schemas/QueueEntryId"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "spin_error"
+                ]
+              }
+            }
+          }
+        ]
       },
       "PushConfigResponse": {
         "type": "object",
@@ -4428,6 +4592,227 @@
             "type": "string"
           }
         }
+      },
+      "WsAuthRole": {
+        "type": "string",
+        "enum": [
+          "dock",
+          "widget"
+        ]
+      },
+      "WsClientMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "token",
+              "role",
+              "type"
+            ],
+            "properties": {
+              "role": {
+                "$ref": "#/components/schemas/WsAuthRole"
+              },
+              "token": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "auth"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entry_id",
+              "type"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/components/schemas/QueueEntryId"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "complete"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "WsServerMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "auth_ok"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "auth_err"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entry_id",
+              "type"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/components/schemas/QueueEntryId"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "complete_ok"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entry_id",
+              "error",
+              "type"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/components/schemas/QueueEntryId"
+              },
+              "error": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "complete_err"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "dock",
+              "widget_count",
+              "overlay_count",
+              "type"
+            ],
+            "properties": {
+              "dock": {
+                "type": "boolean"
+              },
+              "overlay_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "presence"
+                ]
+              },
+              "widget_count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entry_id",
+              "slot_id",
+              "slot_name",
+              "slot_rarity",
+              "user_name",
+              "type"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/components/schemas/QueueEntryId"
+              },
+              "slot_id": {
+                "$ref": "#/components/schemas/RouletteSlotId"
+              },
+              "slot_name": {
+                "type": "string"
+              },
+              "slot_rarity": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "spin_started"
+                ]
+              },
+              "user_name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entry_id",
+              "type"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/components/schemas/QueueEntryId"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "spin_completed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entry_id",
+              "type"
+            ],
+            "properties": {
+              "entry_id": {
+                "$ref": "#/components/schemas/QueueEntryId"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "spin_error"
+                ]
+              }
+            }
+          }
+        ]
       }
     }
   },

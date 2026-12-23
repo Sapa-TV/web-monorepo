@@ -7,6 +7,8 @@
 #![allow(clippy::exhaustive_structs)]
 
 pub mod auth;
+pub mod protocol;
+pub mod public_roulette;
 pub mod queue;
 pub mod rarities;
 pub mod roulette_slots;
@@ -33,19 +35,23 @@ fn assemble(inner: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     OpenApiRouter::<AppState>::new().nest("/wapi", inner)
 }
 
+fn private_routes() -> OpenApiRouter<AppState> {
+    base_routes().merge(ws::private_router().into())
+}
+
+fn public_routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::<AppState>::new()
+        .merge(public_roulette::router())
+        .merge(ws::public_router().into())
+}
+
 pub fn openapi_router() -> OpenApiRouter<AppState> {
-    assemble(
-        OpenApiRouter::<AppState>::new()
-            .merge(ws::public_router().into())
-            .merge(base_routes()),
-    )
+    assemble(public_routes().merge(private_routes()))
 }
 
 pub fn router(state: AppState) -> Router {
     let key = from_fn_with_state(state.clone(), require_key);
-    let inner = OpenApiRouter::<AppState>::new()
-        .merge(ws::public_router().into())
-        .merge(base_routes().route_layer(key));
+    let inner = public_routes().merge(private_routes().route_layer(key));
 
     assemble(inner).with_state(state).into()
 }

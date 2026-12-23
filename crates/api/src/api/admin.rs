@@ -75,6 +75,7 @@ pub struct WidgetAccessKeyResponse {
 pub struct PresenceResponse {
     pub dock_connected: bool,
     pub widget_count: usize,
+    pub overlay_count: usize,
     #[serde(skip)]
     _sealed: (),
 }
@@ -191,6 +192,7 @@ pub async fn get_presence(State(state): State<AppState>) -> Json<PresenceRespons
     Json(PresenceResponse {
         dock_connected: snapshot.dock > 0,
         widget_count: snapshot.widget,
+        overlay_count: snapshot.overlay,
         _sealed: (),
     })
 }

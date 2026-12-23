@@ -399,7 +399,11 @@ importers:
         specifier: ^8.60.1
         version: 8.66.0(eslint@10.8.0(jiti@2.7.0)(supports-color@10.2.2))(supports-color@10.2.2)(typescript@6.0.3)
 
-  packages/ws-client: {}
+  packages/ws-client:
+    devDependencies:
+      swagger-typescript-api:
+        specifier: ^13.12.6
+        version: 13.12.6
 
 packages:
 

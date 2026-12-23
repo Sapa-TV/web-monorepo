@@ -12,6 +12,7 @@ use tokio::sync::watch;
 pub enum WsClientRole {
     Dock,
     Widget,
+    Overlay,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -19,14 +20,16 @@ pub enum WsClientRole {
 pub struct PresenceSnapshot {
     pub dock: usize,
     pub widget: usize,
+    pub overlay: usize,
     _sealed: (),
 }
 
 impl PresenceSnapshot {
-    pub fn new(dock: usize, widget: usize) -> Self {
+    pub fn new(dock: usize, widget: usize, overlay: usize) -> Self {
         Self {
             dock,
             widget,
+            overlay,
             _sealed: (),
         }
     }
@@ -36,6 +39,7 @@ impl PresenceSnapshot {
 pub struct Presence {
     dock: AtomicUsize,
     widget: AtomicUsize,
+    overlay: AtomicUsize,
     tx: watch::Sender<PresenceSnapshot>,
 }
 
@@ -45,6 +49,7 @@ impl Presence {
         Arc::new(Self {
             dock: AtomicUsize::new(0),
             widget: AtomicUsize::new(0),
+            overlay: AtomicUsize::new(0),
             tx,
         })
     }
@@ -53,6 +58,7 @@ impl Presence {
         let counter = match role {
             WsClientRole::Dock => &self.dock,
             WsClientRole::Widget => &self.widget,
+            WsClientRole::Overlay => &self.overlay,
         };
         counter.fetch_add(1, Ordering::AcqRel);
         self.publish();
@@ -66,6 +72,7 @@ impl Presence {
         PresenceSnapshot::new(
             self.dock.load(Ordering::Acquire),
             self.widget.load(Ordering::Acquire),
+            self.overlay.load(Ordering::Acquire),
         )
     }
 
@@ -89,6 +96,7 @@ impl Drop for PresenceGuard {
         let counter = match self.role {
             WsClientRole::Dock => &self.presence.dock,
             WsClientRole::Widget => &self.presence.widget,
+            WsClientRole::Overlay => &self.presence.overlay,
         };
         let prev = counter.fetch_sub(1, Ordering::AcqRel);
         debug_assert!(prev > 0, "presence guard dropped more times than added");
