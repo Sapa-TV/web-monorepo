@@ -773,7 +773,8 @@ async fn suite_queue_purge_and_timeout<R: QueueRepository>(repo: &R) {
     assert!(repo.mark_timed_out(future).await.unwrap().is_empty());
 
     // purge takes only aged Completed/Cancelled
-    assert_eq!(repo.purge_completed_cancelled(future).await.unwrap(), 2);
+    let removed = repo.purge_completed_cancelled(future).await.unwrap();
+    assert_eq!(removed.len(), 2);
     let remaining = repo.list(None, None, 100).await.unwrap();
     assert_eq!(remaining.len(), 2);
 

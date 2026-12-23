@@ -9,6 +9,7 @@ use utoipa_axum::routes;
 
 use crate::error::api::ApiError;
 use composition::state::AppState;
+use domain::events::QueueEntrySnapshot;
 use domain::roulette::slot_service::{RouletteSlot, RouletteSlotId};
 use model::platform::PlatformId;
 use model::queue::entry::{QueueEntry, QueueEntryId, QueueStats, QueueStatus};
@@ -65,6 +66,25 @@ impl From<&QueueEntry> for QueueEntryResponse {
 }
 
 impl QueueEntryResponse {
+    pub(crate) fn from_snapshot(
+        entry: &QueueEntrySnapshot,
+        status: QueueStatus,
+        slot_name: Option<String>,
+    ) -> Self {
+        Self {
+            id: entry.id,
+            user_id: entry.user_id,
+            user_name: entry.user_name.clone(),
+            platform: entry.platform,
+            status,
+            result_slot_id: entry.result_slot_id,
+            slot_name,
+            created_at: entry.created_at.to_rfc3339(),
+            updated_at: entry.updated_at.to_rfc3339(),
+            _sealed: (),
+        }
+    }
+
     fn with_slot_name(mut self, state: &AppState) -> Self {
         self.slot_name = self
             .result_slot_id
@@ -87,6 +107,7 @@ pub struct NextResponse {
 pub struct QueueListResponse {
     pub entries: Vec<QueueEntryResponse>,
     pub next_cursor: Option<QueueEntryId>,
+    pub revision: u64,
     #[serde(skip)]
     _sealed: (),
 }
@@ -163,9 +184,9 @@ pub async fn list(
     Query(query): Query<ListQuery>,
 ) -> Result<Json<QueueListResponse>, ApiError> {
     let limit = query.limit.unwrap_or(state.config.queue_default_limit());
-    let page = state
+    let (page, revision) = state
         .queue_service
-        .list(query.status, query.cursor, limit)
+        .list_with_revision(query.status, query.cursor, limit)
         .await?;
     let entries = page
         .entries
@@ -175,6 +196,7 @@ pub async fn list(
     Ok(Json(QueueListResponse {
         entries,
         next_cursor: page.next_cursor,
+        revision: revision.get(),
         _sealed: (),
     }))
 }

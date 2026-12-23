@@ -7,6 +7,7 @@ use crate::admin::twitch_auth::TwitchAdminAuthService;
 use crate::admin::vk_video_live_auth::VkVideoLiveAdminAuthService;
 use crate::catalog::CatalogState;
 use crate::config::store::ConfigStore;
+use crate::events::DomainEventBus;
 use crate::ingress::twitch_auth::TwitchAuthService;
 use crate::ingress::vk_video_live_auth::VkVideoLiveAuthService;
 use crate::ingress::{EventIngress, spawn_logging_handler};
@@ -19,9 +20,9 @@ use crate::stream::StreamStatus;
 use domain::actions::service::ActionService;
 use domain::admin::service::AdminService;
 use domain::error::RepositoryError;
+use domain::events::DomainEventPublisher;
 use domain::orders::service::{GameOrderService, MovieOrderService, VipService};
 use domain::push::service::PushService;
-use domain::queue::publisher::BroadcastEventPublisher;
 use domain::queue::service::QueueService;
 use domain::random::StandardRandomProvider;
 use domain::roulette::machine::RouletteService;
@@ -91,7 +92,7 @@ pub struct AppState {
     pub push_service: Arc<AppPushService>,
     pub guest_rate_limiter: Arc<GuestRateLimiter>,
     pub config: Arc<AppConfigStore>,
-    pub event_publisher: BroadcastEventPublisher,
+    pub events: DomainEventBus,
     pub stream_status: Arc<StreamStatus>,
     pub ingress: Arc<EventIngress>,
     pub presence: Arc<Presence>,
@@ -202,7 +203,9 @@ impl AppStateBuilder {
                     .ok()
             });
 
-        let ingress = Arc::new(EventIngress::new());
+        let events = DomainEventBus::new();
+        let event_publisher: Arc<dyn DomainEventPublisher> = Arc::new(events.clone());
+        let ingress = Arc::new(EventIngress::new(Arc::clone(&event_publisher)));
         spawn_logging_handler(ingress.subscribe());
 
         let settings = self.config.source();
@@ -212,8 +215,6 @@ impl AppStateBuilder {
             .admin_twitch_ids()
             .map(|ids| ids.to_vec())
             .unwrap_or_default();
-
-        let event_publisher = BroadcastEventPublisher::new();
 
         let slot_repo = Arc::new(SqliteRouletteSlotRepository::new(self.pool.clone()));
         let rarity_repo = Arc::new(SqliteRarityRepository::new(self.pool.clone()));
@@ -238,7 +239,7 @@ impl AppStateBuilder {
             queue_repo,
             Arc::clone(&rarity_service),
             roulette,
-            event_publisher.clone(),
+            event_publisher,
             settings.clone(),
         ));
         let user_service = Arc::new(UserService::new(user_repo, platform_repo));
@@ -296,7 +297,7 @@ impl AppStateBuilder {
             push_service,
             guest_rate_limiter,
             config: self.config,
-            event_publisher,
+            events,
             stream_status: Arc::new(StreamStatus::new()),
             ingress,
             presence: Presence::new(),

@@ -1,9 +1,13 @@
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
-
+use model::actions::ActionId;
+use model::platform::PlatformId;
 use model::queue::entry::QueueEntryId;
 use model::roulette::rarity::RarityId;
 use model::roulette::slot::RouletteSlotId;
+use model::rules::rule::RuleId;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::widget_api::queue::QueueEntryResponse;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -58,18 +62,66 @@ pub enum WsServerMessage {
         widget_count: usize,
         overlay_count: usize,
     },
-    #[serde(rename = "spin_started")]
-    SpinStarted {
-        entry_id: QueueEntryId,
-        slot_id: RouletteSlotId,
-        slot_name: String,
-        slot_rarity: String,
+    #[serde(rename = "queue_entry")]
+    QueueEntry {
+        entry: QueueEntryResponse,
+        spin: Option<WsSpinInfo>,
+        revision: u64,
+    },
+    #[serde(rename = "queue_purged")]
+    QueuePurged {
+        entry_ids: Vec<QueueEntryId>,
+        revision: u64,
+    },
+    #[serde(rename = "rule_triggered")]
+    RuleTriggered {
+        rule_id: RuleId,
+        rule_name: String,
+        action_id: ActionId,
+        platform: PlatformId,
         user_name: String,
     },
-    #[serde(rename = "spin_completed")]
-    SpinCompleted { entry_id: QueueEntryId },
-    #[serde(rename = "spin_error")]
-    SpinError { entry_id: QueueEntryId },
+    #[serde(rename = "action_finished")]
+    ActionFinished {
+        action_id: ActionId,
+        platform: PlatformId,
+        event_id: String,
+        outcome: WsActionOutcome,
+    },
+    #[serde(rename = "platform_event")]
+    PlatformEvent {
+        platform: PlatformId,
+        event_id: String,
+        event: WsPlatformEvent,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct WsSpinInfo {
+    pub slot_id: RouletteSlotId,
+    pub slot_name: String,
+    pub slot_rarity: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum WsActionOutcome {
+    Succeeded,
+    Failed { error: String },
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WsPlatformEvent {
+    ChatMessage {
+        user_name: String,
+        text: String,
+    },
+    RewardRedemption {
+        user_name: String,
+        reward_title: String,
+        reward_cost: i64,
+    },
 }
 
 #[derive(Debug, Serialize, ToSchema)]

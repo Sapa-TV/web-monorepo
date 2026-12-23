@@ -21,7 +21,9 @@ import {
 } from "./roulette-store.svelte";
 import type { WsServerMessage } from "@sapa-tv-ru/ws-client";
 
-type SpinMessage = Extract<WsServerMessage, { type: "spin_started" }>;
+type QueueEntryMessage = Extract<WsServerMessage, { type: "queue_entry" }>;
+type QueueStatus = QueueEntryMessage["entry"]["status"];
+type QueueEntryData = QueueEntryMessage["entry"];
 
 type MockedWapi = {
 	list: ReturnType<typeof vi.fn>;
@@ -70,16 +72,48 @@ function lastSocket(): FakeWebSocket {
 	return socket as FakeWebSocket;
 }
 
-function spinMessage(overrides: Partial<SpinMessage> = {}): SpinMessage {
+function entry(overrides: Partial<QueueEntryData> = {}): QueueEntryData {
 	return {
-		type: "spin_started",
-		entry_id: 7,
+		id: 7,
+		user_id: 1,
 		user_name: "viewer",
-		slot_id: 2,
-		slot_name: "Джекпот",
-		slot_rarity: "legendary",
+		platform: 1,
+		status: "Spinning",
+		slot_name: null,
+		result_slot_id: null,
+		created_at: "2026-01-01T00:00:00Z",
+		updated_at: "2026-01-01T00:00:00Z",
 		...overrides,
 	};
+}
+
+function queueMessage(
+	status: QueueStatus,
+	entryId: number,
+	spin: QueueEntryMessage["spin"] = null,
+): QueueEntryMessage {
+	const resultSlotId = spin ? spin.slot_id : null;
+	return {
+		type: "queue_entry",
+		entry: entry({
+			id: entryId,
+			status,
+			result_slot_id: resultSlotId,
+			slot_name: spin?.slot_name ?? null,
+		}),
+		spin,
+		revision: entryId,
+	};
+}
+
+function spinMessage(
+	overrides: { entryId?: number; slotName?: string; rarity?: string } = {},
+): QueueEntryMessage {
+	return queueMessage("Spinning", overrides.entryId ?? 7, {
+		slot_id: 2,
+		slot_name: overrides.slotName ?? "jackpot",
+		slot_rarity: overrides.rarity ?? "legendary",
+	});
 }
 
 describe("RouletteStore", () => {
@@ -90,7 +124,7 @@ describe("RouletteStore", () => {
 		mocked.complete.mockReset();
 		mocked.listSlots.mockReset();
 		mocked.listRarities.mockReset();
-		mocked.list.mockReturnValue(okAsync({ entries: [] }));
+		mocked.list.mockReturnValue(okAsync({ entries: [], revision: 0 }));
 		mocked.listSlots.mockReturnValue(okAsync([]));
 		mocked.listRarities.mockReturnValue(okAsync([]));
 	});
@@ -201,7 +235,7 @@ describe("RouletteStore", () => {
 
 		expect(store.phase).toBe("spinning");
 		expect(store.spin?.entry_id).toBe(7);
-		expect(store.spin?.slot_name).toBe("Джекпот");
+		expect(store.spin?.slot_name).toBe("jackpot");
 		expect(store.state).toMatchObject({
 			kind: "ready",
 			spin: { kind: "spinning" },
@@ -210,7 +244,15 @@ describe("RouletteStore", () => {
 
 	it("incomplete spin_started is ignored", async () => {
 		const store = await startConnected();
-		lastSocket().emit(spinMessage({ slot_rarity: undefined }));
+		lastSocket().emit(spinMessage({ rarity: "" }));
+
+		expect(store.phase).toBe("idle");
+		expect(store.spin).toBeNull();
+	});
+
+	it("queue entry without spin payload is ignored", async () => {
+		const store = await startConnected();
+		lastSocket().emit(queueMessage("Spinning", 7));
 
 		expect(store.phase).toBe("idle");
 		expect(store.spin).toBeNull();
@@ -239,25 +281,34 @@ describe("RouletteStore", () => {
 	it("spin_completed only affects the current entry", async () => {
 		const store = await startConnected();
 		lastSocket().emit(spinMessage());
-		lastSocket().emit({ type: "spin_completed", entry_id: 999 });
+		lastSocket().emit(queueMessage("Completed", 999));
 		expect(store.phase).toBe("spinning");
 
-		lastSocket().emit({ type: "spin_completed", entry_id: 7 });
+		lastSocket().emit(queueMessage("Completed", 7));
 		expect(store.phase).toBe("completed");
 	});
 
 	it("spin_error only affects the current entry", async () => {
 		const store = await startConnected();
-		lastSocket().emit(spinMessage({ entry_id: 8 }));
-		lastSocket().emit({ type: "spin_error", entry_id: 7 });
+		lastSocket().emit(spinMessage({ entryId: 8 }));
+		lastSocket().emit(queueMessage("Error", 7));
 		expect(store.phase).toBe("spinning");
 
-		lastSocket().emit({ type: "spin_error", entry_id: 8 });
+		lastSocket().emit(queueMessage("Error", 8));
 		expect(store.phase).toBe("error");
 		expect(store.state).toMatchObject({
 			kind: "ready",
 			spin: { kind: "error" },
 		});
+	});
+
+	it("pending and cancelled entries do not affect the display", async () => {
+		const store = await startConnected();
+		lastSocket().emit(queueMessage("Pending", 7));
+		lastSocket().emit(queueMessage("Cancelled", 7));
+
+		expect(store.phase).toBe("idle");
+		expect(store.spin).toBeNull();
 	});
 
 	it("stop prevents the auto-complete timer", async () => {
@@ -288,8 +339,8 @@ describe("RouletteStore", () => {
 	it("spin_started builds a track ending on the winning slot", async () => {
 		mocked.listSlots.mockReturnValue(
 			okAsync([
-				{ id: 1, name: "Обычное", rarity_id: 1, weight: 9, action: "" },
-				{ id: 2, name: "Джекпот", rarity_id: 2, weight: 1, action: "" },
+				{ id: 1, name: "common", rarity_id: 1, weight: 9, action: "" },
+				{ id: 2, name: "jackpot", rarity_id: 2, weight: 1, action: "" },
 			]),
 		);
 

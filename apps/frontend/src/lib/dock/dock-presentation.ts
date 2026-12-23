@@ -73,6 +73,12 @@ function eventText(event: DockEvent): string {
 			return `✔ #${event.entryId} завершён`;
 		case "spin-error":
 			return `⚠ #${event.entryId} таймаут`;
+		case "rule-triggered":
+			return `⚙ Правило «${event.ruleName}» для ${event.userName}`;
+		case "action-finished":
+			return event.succeeded
+				? `✔ Действие #${event.actionId} выполнено`
+				: `❌ Действие #${event.actionId}: ${event.error}`;
 	}
 }
 
@@ -80,7 +86,10 @@ function eventClass(event: DockEvent): DockEventView["cls"] {
 	switch (event.kind) {
 		case "dequeue":
 		case "spin-started":
+		case "rule-triggered":
 			return "start";
+		case "action-finished":
+			return event.succeeded ? "complete" : "error";
 		case "complete":
 		case "enqueue":
 		case "spin-completed":

@@ -1,6 +1,5 @@
 pub mod actions;
 pub mod admin;
-pub mod event;
 pub mod executor;
 pub mod ingress;
 pub mod orders;

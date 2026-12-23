@@ -5,6 +5,7 @@ use tokio::sync::{broadcast, mpsc};
 
 use crate::ingress::platform::EventSink;
 use domain::error::ingress::PlatformError;
+use domain::events::{DomainEvent, DomainEventPublisher};
 use model::consts::ingress::{CHANNEL_CAPACITY, DEDUP_WINDOW};
 use model::event::{PlatformEvent, PlatformEventPayload};
 use model::platform::PlatformId;
@@ -18,7 +19,7 @@ pub struct EventIngress {
 }
 
 impl EventIngress {
-    pub fn new() -> Self {
+    pub fn new(events: Arc<dyn DomainEventPublisher>) -> Self {
         let (sink, mut rx) = mpsc::channel::<PlatformEvent>(CHANNEL_CAPACITY);
         let (out, _) = broadcast::channel::<Arc<PlatformEvent>>(CHANNEL_CAPACITY);
         let pump = out.clone();
@@ -45,6 +46,9 @@ impl EventIngress {
                 if pump.send(Arc::clone(&event)).is_err() {
                     tracing::debug!("ingress: no subscribers, dropping event");
                 }
+                events.publish(DomainEvent::Platform {
+                    event: Arc::clone(&event),
+                });
             }
         });
         Self { sink, out }
@@ -64,12 +68,6 @@ impl EventIngress {
             .send(event)
             .await
             .map_err(|_| PlatformError::Publish("sink closed".to_string()))
-    }
-}
-
-impl Default for EventIngress {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

@@ -104,11 +104,31 @@ export class RouletteStore {
 	}
 
 	handleMessage(message: WsServerMessage): void {
-		switch (message.type) {
-			case "spin_started":
-			case "spin_completed":
-			case "spin_error":
-				this.display.handleMessage(message);
+		if (message.type !== "queue_entry") return;
+		const { entry, spin } = message;
+		switch (entry.status) {
+			case "Spinning":
+				if (!spin) return;
+				this.display.handleMessage({
+					type: "spin_started",
+					entry_id: entry.id,
+					slot_id: spin.slot_id,
+					slot_name: spin.slot_name,
+					slot_rarity: spin.slot_rarity,
+					user_name: entry.user_name,
+				});
+				break;
+			case "Completed":
+				this.display.handleMessage({
+					type: "spin_completed",
+					entry_id: entry.id,
+				});
+				break;
+			case "Error":
+				this.display.handleMessage({
+					type: "spin_error",
+					entry_id: entry.id,
+				});
 				break;
 		}
 	}

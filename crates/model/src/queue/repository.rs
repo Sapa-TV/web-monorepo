@@ -63,5 +63,5 @@ pub trait QueueRepository: Send + Sync {
     fn purge_completed_cancelled(
         &self,
         cutoff: DateTime<Utc>,
-    ) -> impl Future<Output = Result<usize, RepositoryError>> + Send;
+    ) -> impl Future<Output = Result<Vec<QueueEntryId>, RepositoryError>> + Send;
 }

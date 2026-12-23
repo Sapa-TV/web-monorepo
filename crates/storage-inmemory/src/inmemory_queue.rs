@@ -159,14 +159,20 @@ impl QueueRepository for InMemoryQueueRepository {
     async fn purge_completed_cancelled(
         &self,
         cutoff: DateTime<Utc>,
-    ) -> Result<usize, RepositoryError> {
+    ) -> Result<Vec<QueueEntryId>, RepositoryError> {
         let mut entries = self.entries.lock();
-        let len_before = entries.len();
-        entries.retain(|e| {
-            !((e.status == QueueStatus::Completed || e.status == QueueStatus::Cancelled)
-                && e.updated_at < cutoff)
+        let mut removed = Vec::new();
+        entries.retain(|entry| {
+            let expired = (entry.status == QueueStatus::Completed
+                || entry.status == QueueStatus::Cancelled)
+                && entry.updated_at < cutoff;
+            if expired {
+                removed.push(entry.id);
+            }
+            !expired
         });
-        Ok(len_before - entries.len())
+        removed.sort();
+        Ok(removed)
     }
 }
 

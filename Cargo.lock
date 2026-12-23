@@ -582,7 +582,6 @@ name = "composition"
 version = "0.1.0"
 dependencies = [
  "base64",
- "better_tokio_select",
  "bytes",
  "catalog-model",
  "chrono",

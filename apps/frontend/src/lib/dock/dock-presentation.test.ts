@@ -138,4 +138,52 @@ describe("presentDockEvent", () => {
 			"✔ #1 завершён",
 		]);
 	});
+
+	it("presents rule-triggered events", () => {
+		expect(
+			presentDockEvent(
+				event({
+					kind: "rule-triggered",
+					ruleId: 3,
+					ruleName: "spin",
+					userName: "viewer",
+				}),
+			),
+		).toEqual({
+			time,
+			cls: "start",
+			text: "⚙ Правило «spin» для viewer",
+		});
+	});
+
+	it("presents action-finished success and failure events", () => {
+		expect(
+			presentDockEvent(
+				event({
+					kind: "action-finished",
+					actionId: 4,
+					succeeded: true,
+					error: undefined,
+				}),
+			),
+		).toEqual({
+			time,
+			cls: "complete",
+			text: "✔ Действие #4 выполнено",
+		});
+		expect(
+			presentDockEvent(
+				event({
+					kind: "action-finished",
+					actionId: 4,
+					succeeded: false,
+					error: "boom",
+				}),
+			),
+		).toEqual({
+			time,
+			cls: "error",
+			text: "❌ Действие #4: boom",
+		});
+	});
 });

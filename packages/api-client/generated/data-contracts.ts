@@ -390,6 +390,11 @@ export interface QueueEntryResponse {
 export interface QueueListResponse {
   entries: QueueEntryResponse[];
   next_cursor?: null | QueueEntryId;
+  /**
+   * @format int64
+   * @min 0
+   */
+  revision: number;
 }
 
 export interface QueueStats {
@@ -490,6 +495,12 @@ export type RuleConditions =
   | (RewardConditions & {
       trigger: "reward_redemption";
     });
+
+/**
+ * @format int32
+ * @min 0
+ */
+export type RuleId = number;
 
 export interface RuleResponse {
   /**
@@ -726,6 +737,15 @@ export interface WidgetAccessKeyResponse {
   widget_access_key: string;
 }
 
+export type WsActionOutcome =
+  | {
+      status: "succeeded";
+    }
+  | {
+      error: string;
+      status: "failed";
+    };
+
 export type WsClientMessage =
   | {
       role: WsAuthRole;
@@ -735,6 +755,20 @@ export type WsClientMessage =
   | {
       entry_id: QueueEntryId;
       type: "complete";
+    };
+
+export type WsPlatformEvent =
+  | {
+      kind: "chat_message";
+      text: string;
+      user_name: string;
+    }
+  | {
+      kind: "reward_redemption";
+      /** @format int64 */
+      reward_cost: number;
+      reward_title: string;
+      user_name: string;
     };
 
 export type WsServerMessage =
@@ -762,18 +796,48 @@ export type WsServerMessage =
       widget_count: number;
     }
   | {
-      entry_id: QueueEntryId;
-      slot_id: RouletteSlotId;
-      slot_name: string;
-      slot_rarity: string;
-      type: "spin_started";
+      entry: QueueEntryResponse;
+      /**
+       * @format int64
+       * @min 0
+       */
+      revision: number;
+      spin?: null | WsSpinInfo;
+      type: "queue_entry";
+    }
+  | {
+      entry_ids: QueueEntryId[];
+      /**
+       * @format int64
+       * @min 0
+       */
+      revision: number;
+      type: "queue_purged";
+    }
+  | {
+      action_id: ActionId;
+      platform: PlatformId;
+      rule_id: RuleId;
+      rule_name: string;
+      type: "rule_triggered";
       user_name: string;
     }
   | {
-      entry_id: QueueEntryId;
-      type: "spin_completed";
+      action_id: ActionId;
+      event_id: string;
+      outcome: WsActionOutcome;
+      platform: PlatformId;
+      type: "action_finished";
     }
   | {
-      entry_id: QueueEntryId;
-      type: "spin_error";
+      event: WsPlatformEvent;
+      event_id: string;
+      platform: PlatformId;
+      type: "platform_event";
     };
+
+export interface WsSpinInfo {
+  slot_id: RouletteSlotId;
+  slot_name: string;
+  slot_rarity: string;
+}

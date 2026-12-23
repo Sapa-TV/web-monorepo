@@ -4,10 +4,11 @@ use sqlx::SqlitePool;
 
 use crate::catalog::{CatalogArchive, CatalogState};
 use crate::config::static_config::StaticConfig;
+use crate::events::DomainEventBus;
 use crate::platform::PlatformId;
 use crate::state::{AppConfigStore, AppState, AppStateBuilder};
 use domain::config::settings::SharedSettings;
-use domain::queue::publisher::BroadcastEventPublisher;
+use domain::events::DomainEventPublisher;
 use domain::queue::service::QueueService;
 use domain::random::StandardRandomProvider;
 use domain::roulette::machine::RouletteService;
@@ -92,7 +93,7 @@ pub async fn test_services_inmemory() -> (InMemoryServices, Arc<InMemoryQueueRep
         Arc::clone(&queue_repo),
         Arc::clone(&rarity_service),
         roulette,
-        BroadcastEventPublisher::new(),
+        Arc::new(DomainEventBus::new()) as Arc<dyn DomainEventPublisher>,
         settings,
     ));
     let user_service = Arc::new(UserService::new(

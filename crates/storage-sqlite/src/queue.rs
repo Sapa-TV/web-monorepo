@@ -272,16 +272,19 @@ impl QueueRepository for SqliteQueueRepository {
     async fn purge_completed_cancelled(
         &self,
         cutoff: DateTime<Utc>,
-    ) -> Result<usize, RepositoryError> {
-        let result = sqlx::query!(
+    ) -> Result<Vec<QueueEntryId>, RepositoryError> {
+        let rows = sqlx::query!(
             "DELETE FROM queue_entries
-             WHERE status IN ('completed', 'cancelled') AND updated_at < ?",
+             WHERE status IN ('completed', 'cancelled') AND updated_at < ?
+             RETURNING id AS \"id!: i64\"",
             cutoff
         )
-        .execute(&self.pool)
+        .fetch_all(&self.pool)
         .await
         .map_err(map_err)?;
-        Ok(result.rows_affected() as usize)
+        rows.into_iter()
+            .map(|row| Ok(QueueEntryId::new(db_uint(row.id, "queue entry id")?)))
+            .collect()
     }
 }
 

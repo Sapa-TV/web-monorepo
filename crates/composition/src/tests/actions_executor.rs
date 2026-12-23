@@ -3,12 +3,14 @@ use std::sync::nonpoison::Mutex;
 
 use tokio::sync::mpsc;
 
+use crate::events::DomainEventBus;
 use crate::test_fixtures::test_services_inmemory;
 use domain::actions::event::*;
 use domain::actions::executor::*;
 use domain::actions::platform::*;
 use domain::actions::service::*;
 use domain::error::platform_action::ActionError as TestActionError;
+use domain::events::{ActionOutcome, DomainEvent, DomainEventPublisher};
 use model::actions::action::*;
 use model::actions::action::{Action, ActionId};
 use model::event::PlatformEvent;
@@ -97,6 +99,7 @@ async fn setup(executor: SpyExecutor) -> TestExecutor {
         Arc::clone(&state.queue_service),
         Arc::clone(&state.user_service),
         platform_actions,
+        Arc::new(DomainEventBus::new()) as Arc<dyn DomainEventPublisher>,
     )
 }
 
@@ -261,6 +264,7 @@ async fn unregistered_platform_falls_back_to_unsupported_and_task_survives() {
         Arc::clone(&state.queue_service),
         Arc::clone(&state.user_service),
         platform_actions,
+        Arc::new(DomainEventBus::new()) as Arc<dyn DomainEventPublisher>,
     );
     let (tx, rx) = mpsc::channel(2);
     tx.send(action_event(
@@ -286,4 +290,63 @@ async fn unregistered_platform_falls_back_to_unsupported_and_task_survives() {
 
     let stats = executor.queue_service.count_by_status().await.unwrap();
     assert_eq!(stats.pending, 1, "task must survive unsupported platform");
+}
+
+#[tokio::test]
+async fn action_finished_reports_failure_and_success_and_keeps_processing() {
+    let (state, _queue_repo) = test_services_inmemory().await;
+    let spy = SpyExecutor::failing();
+    let platform_actions: Arc<PlatformActionService<SpyExecutor>> =
+        Arc::new(PlatformActionService::new().with_twitch(spy.clone()));
+    let bus = DomainEventBus::new();
+    let mut rx = bus.subscribe();
+    let executor = ActionExecutor::new(
+        Arc::clone(&state.queue_service),
+        Arc::clone(&state.user_service),
+        platform_actions,
+        Arc::new(bus),
+    );
+
+    let (tx, rx_actions) = mpsc::channel(2);
+    tx.send(action_event(
+        ActionKind::ChatReply {
+            message_template: "hi {username}".to_string(),
+        },
+        "msg-1",
+        "1",
+        "viewer",
+    ))
+    .await
+    .unwrap();
+    tx.send(action_event(
+        ActionKind::EnqueueRoulette,
+        "msg-2",
+        "1",
+        "viewer",
+    ))
+    .await
+    .unwrap();
+    drop(tx);
+    executor.run(rx_actions).await;
+
+    let mut finished = Vec::new();
+    while let Ok(event) = rx.try_recv() {
+        if let DomainEvent::ActionFinished {
+            source, outcome, ..
+        } = event.as_ref()
+        {
+            finished.push((source.event_id.clone(), outcome.clone()));
+        }
+    }
+    assert_eq!(finished.len(), 2);
+    assert_eq!(finished[0].0, "msg-1");
+    assert!(matches!(
+        &finished[0].1,
+        ActionOutcome::Failed { message } if message.contains("spy failure")
+    ));
+    assert_eq!(finished[1].0, "msg-2");
+    assert_eq!(finished[1].1, ActionOutcome::Succeeded);
+    assert_eq!(spy.texts(), vec!["hi viewer".to_string()]);
+    let stats = executor.queue_service.count_by_status().await.unwrap();
+    assert_eq!(stats.pending, 1);
 }

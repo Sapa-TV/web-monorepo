@@ -2,11 +2,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::Utc;
+use tokio::sync::Mutex;
 
 use crate::config::settings::SharedSettings;
 use crate::error::QueueServiceError;
-use crate::queue::events::{SpinEvent, SpinEventPublisher};
-use crate::queue::publisher::BroadcastEventPublisher;
+use crate::events::{
+    DomainEvent, DomainEventPublisher, QueueEntrySnapshot, QueueEvent, QueueRevision,
+};
 use crate::random::StandardRandomProvider;
 use crate::roulette::machine::RouletteService;
 use crate::roulette::rarity_service::RarityService;
@@ -30,7 +32,8 @@ where
     queue_repo: Arc<Q>,
     rarity_service: Arc<RarityService<Arc<R>>>,
     roulette: Roulette<S>,
-    event_publisher: BroadcastEventPublisher,
+    events: Arc<dyn DomainEventPublisher>,
+    gate: Arc<Mutex<QueueRevision>>,
     settings: SharedSettings,
 }
 
@@ -45,7 +48,8 @@ where
             queue_repo: Arc::clone(&self.queue_repo),
             rarity_service: Arc::clone(&self.rarity_service),
             roulette: self.roulette.clone(),
-            event_publisher: self.event_publisher.clone(),
+            events: Arc::clone(&self.events),
+            gate: Arc::clone(&self.gate),
             settings: self.settings.clone(),
         }
     }
@@ -61,51 +65,57 @@ where
         queue_repo: Arc<Q>,
         rarity_service: Arc<RarityService<Arc<R>>>,
         roulette: Roulette<S>,
-        event_publisher: BroadcastEventPublisher,
+        events: Arc<dyn DomainEventPublisher>,
         settings: SharedSettings,
     ) -> Self {
         Self {
             queue_repo,
             rarity_service,
             roulette,
-            event_publisher,
+            events,
+            gate: Arc::new(Mutex::new(QueueRevision::new(0))),
             settings,
         }
     }
 
+    fn publish_queue(
+        &self,
+        revision: &mut QueueRevision,
+        build: impl FnOnce(QueueRevision) -> QueueEvent,
+    ) {
+        *revision = QueueRevision::new(revision.get() + 1);
+        self.events.publish(DomainEvent::Queue(build(*revision)));
+    }
+
     pub async fn dequeue_next(&self) -> Result<(QueueEntry, RouletteSlot), QueueServiceError> {
         let slot = self.roulette.roll().ok_or(QueueServiceError::NoSlots)?;
-
-        let entry = match self.queue_repo.dequeue_next_with_slot(slot.id).await? {
-            DequeueOutcome::Picked(entry) => entry,
-            DequeueOutcome::AlreadyActive => return Err(QueueServiceError::AlreadyActive),
-            DequeueOutcome::Empty => return Err(QueueServiceError::QueueEmpty),
-        };
-
         let slot_rarity = self
             .rarity_service
             .get_by_id(slot.rarity_id)
             .map(|r| r.display_name)
             .ok_or(QueueServiceError::RarityNotFound)?;
 
-        if let Err(e) = self
-            .event_publisher
-            .publish_spin(SpinEvent::Started {
-                entry_id: entry.id,
-                slot_id: slot.id,
-                slot_name: slot.name.clone(),
-                slot_rarity,
-                user_name: entry.user_name.clone(),
-            })
-            .await
-        {
-            tracing::warn!("failed to publish spin_started event: {e}");
-        }
+        let mut revision = self.gate.lock().await;
+        let entry = match self.queue_repo.dequeue_next_with_slot(slot.id).await? {
+            DequeueOutcome::Picked(entry) => entry,
+            DequeueOutcome::AlreadyActive => return Err(QueueServiceError::AlreadyActive),
+            DequeueOutcome::Empty => return Err(QueueServiceError::QueueEmpty),
+        };
+
+        let snapshot = QueueEntrySnapshot::from(&entry);
+        self.publish_queue(&mut revision, |revision| QueueEvent::Started {
+            entry: snapshot,
+            slot_id: slot.id,
+            slot_name: slot.name.clone(),
+            slot_rarity,
+            revision,
+        });
 
         Ok((entry, slot))
     }
 
     pub async fn complete(&self, id: QueueEntryId) -> Result<(), QueueServiceError> {
+        let mut revision = self.gate.lock().await;
         let updated = match self
             .queue_repo
             .update_status_if(id, QueueStatus::Spinning, QueueStatus::Completed)
@@ -116,20 +126,16 @@ where
             StatusUpdateOutcome::StatusMismatch => return Err(QueueServiceError::NotSpinning),
         };
 
-        if let Err(e) = self
-            .event_publisher
-            .publish_spin(SpinEvent::Completed {
-                entry_id: updated.id,
-            })
-            .await
-        {
-            tracing::warn!("failed to publish spin_completed event: {e}");
-        }
-
+        let snapshot = QueueEntrySnapshot::from(&updated);
+        self.publish_queue(&mut revision, |revision| QueueEvent::Completed {
+            entry: snapshot,
+            revision,
+        });
         Ok(())
     }
 
     pub async fn cancel(&self, id: QueueEntryId) -> Result<(), QueueServiceError> {
+        let mut revision = self.gate.lock().await;
         let entry = self
             .queue_repo
             .get_by_id(id)
@@ -140,16 +146,21 @@ where
             return Err(QueueServiceError::NotCancellable);
         }
 
-        match self
+        let updated = match self
             .queue_repo
             .update_status_if(id, entry.status, QueueStatus::Cancelled)
             .await?
         {
-            StatusUpdateOutcome::Updated(_) => {}
+            StatusUpdateOutcome::Updated(entry) => entry,
             StatusUpdateOutcome::NotFound => return Err(QueueServiceError::NotFound),
             StatusUpdateOutcome::StatusMismatch => return Err(QueueServiceError::NotCancellable),
-        }
+        };
 
+        let snapshot = QueueEntrySnapshot::from(&updated);
+        self.publish_queue(&mut revision, |revision| QueueEvent::Cancelled {
+            entry: snapshot,
+            revision,
+        });
         Ok(())
     }
 
@@ -162,18 +173,14 @@ where
         let cutoff = Utc::now()
             .checked_sub_signed(chrono::Duration::seconds(timeout.as_secs() as i64))
             .unwrap_or_else(Utc::now);
+        let mut revision = self.gate.lock().await;
         let entries = self.queue_repo.mark_timed_out(cutoff).await?;
         for entry in entries {
-            if let Err(e) = self
-                .event_publisher
-                .publish_spin(SpinEvent::Error { entry_id: entry.id })
-                .await
-            {
-                tracing::warn!(
-                    "failed to publish spin_error event for entry {}: {e}",
-                    entry.id
-                );
-            }
+            let snapshot = QueueEntrySnapshot::from(&entry);
+            self.publish_queue(&mut revision, |revision| QueueEvent::TimedOut {
+                entry: snapshot,
+                revision,
+            });
         }
         Ok(())
     }
@@ -183,19 +190,27 @@ where
         user_id: UserId,
         user_name: &str,
     ) -> Result<QueueEntry, QueueServiceError> {
-        Ok(self.queue_repo.enqueue(user_id, user_name).await?)
+        let mut revision = self.gate.lock().await;
+        let entry = self.queue_repo.enqueue(user_id, user_name).await?;
+        let snapshot = QueueEntrySnapshot::from(&entry);
+        self.publish_queue(&mut revision, |revision| QueueEvent::Enqueued {
+            entry: snapshot,
+            revision,
+        });
+        Ok(entry)
     }
 
     pub async fn peek_next(&self) -> Result<Option<QueueEntry>, QueueServiceError> {
         Ok(self.queue_repo.peek_next().await?)
     }
 
-    pub async fn list(
+    pub async fn list_with_revision(
         &self,
         status: Option<QueueStatus>,
         cursor: Option<QueueEntryId>,
         limit: usize,
-    ) -> Result<QueuePage, QueueServiceError> {
+    ) -> Result<(QueuePage, QueueRevision), QueueServiceError> {
+        let revision = self.gate.lock().await;
         let limit = limit.clamp(1, MAX_PAGE_LIMIT);
         let mut entries = self.queue_repo.list(status, cursor, limit + 1).await?;
         let next_cursor = if entries.len() > limit {
@@ -204,7 +219,16 @@ where
         } else {
             None
         };
-        Ok(QueuePage::new(entries, next_cursor))
+        Ok((QueuePage::new(entries, next_cursor), *revision))
+    }
+
+    pub async fn list(
+        &self,
+        status: Option<QueueStatus>,
+        cursor: Option<QueueEntryId>,
+        limit: usize,
+    ) -> Result<QueuePage, QueueServiceError> {
+        Ok(self.list_with_revision(status, cursor, limit).await?.0)
     }
 
     pub async fn get_by_id(
@@ -222,7 +246,21 @@ where
         let retention = Duration::from_secs(self.settings.read().queue.retention_secs);
         let cutoff = Utc::now()
             .checked_sub_signed(chrono::Duration::seconds(retention.as_secs() as i64))
-            .unwrap_or(Utc::now());
-        Ok(self.queue_repo.purge_completed_cancelled(cutoff).await?)
+            .unwrap_or_else(Utc::now);
+        let mut revision = self.gate.lock().await;
+        let entry_ids = self.queue_repo.purge_completed_cancelled(cutoff).await?;
+        if !entry_ids.is_empty() {
+            let count = entry_ids.len();
+            self.publish_queue(&mut revision, |revision| QueueEvent::Purged {
+                entry_ids,
+                revision,
+            });
+            return Ok(count);
+        }
+        Ok(0)
     }
 }
+
+#[cfg(test)]
+#[path = "service.test.rs"]
+mod tests;

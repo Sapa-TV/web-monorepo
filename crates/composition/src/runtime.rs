@@ -10,6 +10,7 @@ use crate::state::AppState;
 use domain::actions::event::ActionEvent;
 use domain::actions::executor::ActionExecutor;
 use domain::actions::service::PlatformActionService;
+use domain::events::DomainEventPublisher;
 use domain::rules::engine::RuleEngine;
 use model::consts::actions::BUS_CAPACITY;
 
@@ -29,15 +30,18 @@ pub fn start_rule_pipeline(state: &AppState, shutdown: &CancellationToken) {
             .with_vk_video_live(VkVideoLiveActionExecutor::new(vk_video_live_ingress_auth));
     }
 
+    let events: Arc<dyn DomainEventPublisher> = Arc::new(state.events.clone());
     let executor = Arc::new(ActionExecutor::new(
         Arc::clone(&state.queue_service),
         Arc::clone(&state.user_service),
         Arc::new(platform_actions),
+        Arc::clone(&events),
     ));
 
     let engine = RuleEngine::new(
         Arc::clone(&state.rule_service),
         Arc::clone(&state.action_service),
+        events,
     );
     let event_rx = state.ingress.subscribe();
 

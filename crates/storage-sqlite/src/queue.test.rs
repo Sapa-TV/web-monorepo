@@ -210,7 +210,7 @@ async fn purge_removes_only_expired_completed_and_cancelled() {
 
     let future_cutoff = Utc::now() + ChronoDuration::hours(1);
     let removed = repo.purge_completed_cancelled(future_cutoff).await.unwrap();
-    assert_eq!(removed, 2);
+    assert_eq!(removed.len(), 2);
 
     let remaining = repo.list(None, None, 100).await.unwrap();
     assert_eq!(remaining.len(), 1);
@@ -228,6 +228,6 @@ async fn purge_skips_fresh_completed() {
     let past_cutoff = Utc::now() - ChronoDuration::hours(1);
     let removed = repo.purge_completed_cancelled(past_cutoff).await.unwrap();
 
-    assert_eq!(removed, 0);
+    assert!(removed.is_empty());
     assert_eq!(repo.list(None, None, 100).await.unwrap().len(), 1);
 }

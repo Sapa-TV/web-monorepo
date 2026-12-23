@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { errAsync, okAsync } from "neverthrow";
+import { errAsync, ok, okAsync, type Result } from "neverthrow";
 import { HttpError } from "@sapa-tv-ru/api-client";
 
 vi.mock("#lib/api", () => ({
@@ -28,19 +28,36 @@ type MockedWapi = {
 	enqueueAnonymous: ReturnType<typeof vi.fn>;
 };
 
+type QueueEntryMessage = Extract<WsServerMessage, { type: "queue_entry" }>;
+type QueueEntryData = QueueEntryMessage["entry"];
+
 const mocked = wapi as unknown as MockedWapi;
 
-function entry(overrides: Partial<Record<string, unknown>> = {}) {
+function entry(overrides: Partial<QueueEntryData> = {}): QueueEntryData {
 	return {
 		id: 1,
-		user_id: "42",
+		user_id: 42,
 		user_name: "viewer",
+		platform: null,
 		status: "Pending",
 		slot_name: null,
 		result_slot_id: null,
 		created_at: "2026-01-01T00:00:00Z",
 		updated_at: "2026-01-01T00:00:00Z",
 		...overrides,
+	};
+}
+
+function queueEntryMessage(
+	overrides: Partial<QueueEntryData> = {},
+	revision = 1,
+	spin: QueueEntryMessage["spin"] = null,
+): QueueEntryMessage {
+	return {
+		type: "queue_entry",
+		entry: entry(overrides),
+		spin,
+		revision,
 	};
 }
 
@@ -88,8 +105,8 @@ describe("DockStore", () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
 		FakeWebSocket.instances = [];
-		vi.mocked(wapi.list).mockReset();
-		vi.mocked(wapi.stats).mockReset();
+		mocked.list.mockReset();
+		mocked.stats.mockReset();
 		mocked.dequeueNext.mockReset();
 		mocked.complete.mockReset();
 		mocked.cancel.mockReset();
@@ -104,7 +121,7 @@ describe("DockStore", () => {
 				cancelled: 0,
 			}),
 		);
-		mocked.list.mockReturnValue(okAsync({ entries: [] }));
+		mocked.list.mockReturnValue(okAsync({ entries: [], revision: 0 }));
 	});
 
 	afterEach(() => {
@@ -112,10 +129,7 @@ describe("DockStore", () => {
 	});
 
 	function createStore() {
-		return new DockStore("key-1", {
-			pollIntervalMs: 10_000,
-			websocket: FakeWebSocket,
-		});
+		return new DockStore("key-1", { websocket: FakeWebSocket });
 	}
 
 	it("loadAll fills entries and derived lists", async () => {
@@ -123,8 +137,9 @@ describe("DockStore", () => {
 			okAsync({
 				entries: [
 					entry({ id: 1, status: "Pending" }),
-					entry({ id: 2, status: "Completed", slot_name: "Поболтать" }),
+					entry({ id: 2, status: "Completed", slot_name: "slot-2" }),
 				],
+				revision: 3,
 			}),
 		);
 
@@ -149,6 +164,7 @@ describe("DockStore", () => {
 					entry({ id: 1, status: "Pending" }),
 					entry({ id: 3, status: "Spinning", user_name: "spinner" }),
 				],
+				revision: 1,
 			}),
 		);
 
@@ -170,26 +186,26 @@ describe("DockStore", () => {
 		expect(store.keyState).toBe("bad");
 	});
 
-	it("dequeueNext logs a start event and reloads", async () => {
-		mocked.list.mockReturnValue(okAsync({ entries: [] }));
+	it("dequeueNext logs a start event without reloading the queue", async () => {
 		mocked.dequeueNext.mockReturnValue(
 			okAsync({
 				entry: entry({ id: 7, status: "Spinning" }),
-				slot: { id: 1, name: "Джекпот" },
+				slot: { id: 1, name: "slot-7", rarity_id: 1, weight: 1, action: "" },
 			}),
 		);
 
 		const store = createStore();
 		await store.loadAll();
+		mocked.list.mockClear();
 		await store.dequeueNext();
 
 		expect(store.events[0]).toMatchObject({
 			kind: "dequeue",
 			entryId: 7,
 			userName: "viewer",
-			slotName: "Джекпот",
+			slotName: "slot-7",
 		});
-		expect(mocked.list).toHaveBeenCalledTimes(2);
+		expect(mocked.list).not.toHaveBeenCalled();
 	});
 
 	it("enqueue rejects empty names without calling api", async () => {
@@ -202,7 +218,6 @@ describe("DockStore", () => {
 	});
 
 	it("enqueue trims, reports success and clears via returned flag", async () => {
-		mocked.list.mockReturnValue(okAsync({ entries: [] }));
 		mocked.enqueueAnonymous.mockReturnValue(okAsync({ id: 9 }));
 
 		const store = createStore();
@@ -217,7 +232,6 @@ describe("DockStore", () => {
 	});
 
 	it("enqueue failure keeps the flag false and logs an error event", async () => {
-		mocked.list.mockReturnValue(okAsync({ entries: [] }));
 		mocked.enqueueAnonymous.mockReturnValue(
 			errAsync(new HttpError(409, "Conflict", null)),
 		);
@@ -253,6 +267,25 @@ describe("DockStore", () => {
 		});
 	});
 
+	it("does not poll the queue on a timer", async () => {
+		const store = createStore();
+		await startStore(store);
+		expect(mocked.list).toHaveBeenCalledTimes(1);
+
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(mocked.list).toHaveBeenCalledTimes(1);
+	});
+
+	it("auth_ok resynchronizes the queue snapshot", async () => {
+		const store = createStore();
+		await startStore(store);
+		expect(mocked.list).toHaveBeenCalledTimes(1);
+
+		lastSocket().emit({ type: "auth_ok" });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(mocked.list).toHaveBeenCalledTimes(2);
+	});
+
 	it("presence message toggles widget and overlay online flags", async () => {
 		const store = createStore();
 		await startStore(store);
@@ -281,7 +314,7 @@ describe("DockStore", () => {
 		mocked.dequeueNext.mockReturnValue(
 			okAsync({
 				entry: entry({ id: 5, status: "Spinning" }),
-				slot: { id: 1, name: "Джекпот" },
+				slot: { id: 1, name: "slot-5", rarity_id: 1, weight: 1, action: "" },
 			}),
 		);
 
@@ -300,36 +333,142 @@ describe("DockStore", () => {
 		expect(mocked.dequeueNext).toHaveBeenCalledTimes(1);
 	});
 
-	it("spin messages log events and refresh entries", async () => {
-		mocked.list.mockReturnValue(okAsync({ entries: [] }));
-
+	it("queue entries update from the stream and stale revisions are ignored", async () => {
+		mocked.list.mockReturnValue(
+			okAsync({ entries: [entry({ id: 4, status: "Pending" })], revision: 5 }),
+		);
 		const store = createStore();
 		await startStore(store);
 		mocked.list.mockClear();
 
-		lastSocket().open();
-		lastSocket().emit({
-			type: "spin_started",
-			entry_id: 4,
-			slot_id: 1,
-			slot_name: "s",
-			slot_rarity: "common",
-			user_name: "u",
-		});
-		await vi.advanceTimersByTimeAsync(0);
+		lastSocket().emit(
+			queueEntryMessage({ id: 4, status: "Spinning" }, 4, {
+				slot_id: 1,
+				slot_name: "old",
+				slot_rarity: "common",
+			}),
+		);
+		expect(store.entries[0]?.status).toBe("Pending");
 
+		lastSocket().emit(
+			queueEntryMessage({ id: 4, status: "Spinning" }, 6, {
+				slot_id: 1,
+				slot_name: "s",
+				slot_rarity: "common",
+			}),
+		);
+		expect(store.entries[0]?.status).toBe("Spinning");
 		expect(store.events[0]).toMatchObject({
 			kind: "spin-started",
 			entryId: 4,
-			userName: "u",
+			userName: "viewer",
 			slotName: "s",
 		});
-		expect(mocked.list).toHaveBeenCalledTimes(1);
+
+		lastSocket().emit(
+			queueEntryMessage({ id: 4, status: "Completed", slot_name: "s" }, 7),
+		);
+		expect(store.entries[0]?.status).toBe("Completed");
+		expect(store.events[0]).toMatchObject({
+			kind: "spin-completed",
+			entryId: 4,
+		});
+		expect(mocked.list).not.toHaveBeenCalled();
+	});
+
+	it("buffers stream events while the snapshot is loading", async () => {
+		const listPromise =
+			Promise.withResolvers<
+				Result<{ entries: QueueEntryData[]; revision: number }, HttpError>
+			>();
+		mocked.list.mockReturnValueOnce(listPromise.promise);
+		const store = createStore();
+		store.start();
+		await vi.advanceTimersByTimeAsync(0);
+
+		lastSocket().emit(
+			queueEntryMessage({ id: 4, status: "Spinning" }, 2, {
+				slot_id: 1,
+				slot_name: "s",
+				slot_rarity: "common",
+			}),
+		);
+		expect(store.entries).toEqual([]);
+
+		listPromise.resolve(
+			ok({
+				entries: [entry({ id: 4, status: "Pending" })],
+				revision: 1,
+			}),
+		);
+		await vi.advanceTimersByTimeAsync(0);
+
+		expect(store.entries[0]?.status).toBe("Spinning");
+		expect(store.events[0]).toMatchObject({ kind: "spin-started", entryId: 4 });
+	});
+
+	it("queue_purged removes entries by id and revision", async () => {
+		mocked.list.mockReturnValue(
+			okAsync({
+				entries: [
+					entry({ id: 1, status: "Completed" }),
+					entry({ id: 2, status: "Pending" }),
+				],
+				revision: 2,
+			}),
+		);
+		const store = createStore();
+		await startStore(store);
+
+		lastSocket().emit({ type: "queue_purged", entry_ids: [1], revision: 2 });
+		expect(store.entries.map((e) => e.id)).toEqual([1, 2]);
+
+		lastSocket().emit({ type: "queue_purged", entry_ids: [1], revision: 3 });
+		expect(store.entries.map((e) => e.id)).toEqual([2]);
+	});
+
+	it("logs rule and action events and ignores platform events", async () => {
+		const store = createStore();
+		await startStore(store);
+
+		lastSocket().emit({
+			type: "rule_triggered",
+			rule_id: 3,
+			rule_name: "spin",
+			action_id: 4,
+			platform: 1,
+			user_name: "viewer",
+		});
+		lastSocket().emit({
+			type: "action_finished",
+			action_id: 4,
+			platform: 1,
+			event_id: "msg-1",
+			outcome: { status: "failed", error: "boom" },
+		});
+		lastSocket().emit({
+			type: "platform_event",
+			platform: 1,
+			event_id: "msg-2",
+			event: { kind: "chat_message", user_name: "viewer", text: "hello" },
+		});
+
+		expect(store.events).toHaveLength(2);
+		expect(store.events[0]).toMatchObject({
+			kind: "action-finished",
+			actionId: 4,
+			succeeded: false,
+			error: "boom",
+		});
+		expect(store.events[1]).toMatchObject({
+			kind: "rule-triggered",
+			ruleId: 3,
+			ruleName: "spin",
+			userName: "viewer",
+		});
 	});
 
 	it("reconnects with backoff and stops after auth_err", async () => {
-		mocked.list.mockReturnValue(okAsync({ entries: [] }));
-
 		const store = createStore();
 		store.start();
 		const first = lastSocket();
@@ -354,8 +493,6 @@ describe("DockStore", () => {
 	});
 
 	it("stop closes the socket and prevents reconnects", async () => {
-		mocked.list.mockReturnValue(okAsync({ entries: [] }));
-
 		const store = createStore();
 		await startStore(store);
 		const socket = lastSocket();

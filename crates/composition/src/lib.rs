@@ -8,6 +8,7 @@ pub mod actions;
 pub mod admin;
 pub mod catalog;
 pub mod config;
+pub mod events;
 pub mod ingress;
 pub mod platform;
 pub mod presence;

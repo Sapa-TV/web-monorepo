@@ -40,11 +40,12 @@ sapa-tv.ru — небольшой персональный хаб канала �
   лаунчер «скоро открытие» с кнопками на каналы.
 - Прямой эфир открывается на `/stream`: FLV-поток через mpegts.js + чат Twitch
   iframe, кнопки донатов.
-- Раздача: очередь `/wapi/queue` (REST) + приватные события через WebSocket
-  `/wapi/ws`; публичный оверлей читает `/wapi/public/roulette` и
-  `/wapi/public/ws` без ключа (`spin_started`, `spin_completed`, `spin_error`).
-  Слоты имеют редкость (common / uncommon / rare / mythical / legendary /
-  track-ы).
+- Раздача: очередь `/wapi/queue` (REST для команд и снимка с ревизией) +
+  приватный поток событий через WebSocket `/wapi/ws` (`queue_entry`,
+  `queue_purged`, `rule_triggered`, `action_finished`, `platform_event`);
+  публичный оверлей читает `/wapi/public/roulette` и `/wapi/public/ws` без ключа
+  (`spin_started`, `spin_completed`, `spin_error`). Слоты имеют редкость (common
+  / uncommon / rare / mythical / legendary / track-ы).
 - Док-панель `/dock`: управление очередью (dequeue, complete, cancel, добавить,
   лог). Приватный виджет `/roulette`: отображение спина в OBS с ключом
   `?widget_access_key=КЛЮЧ`. Публичный оверлей `/overlay`: тот же показ без

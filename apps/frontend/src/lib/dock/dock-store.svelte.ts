@@ -1,4 +1,5 @@
 import { WS_URL, wapi, type QueueEntry } from "#lib/api";
+import { QueueStatus } from "@sapa-tv-ru/api-client";
 import {
 	ApiErrorKind,
 	normalizeApiError,
@@ -30,6 +31,34 @@ export type DequeueState =
 type QueueState =
 	{ kind: "unloaded" } | { kind: "loaded"; entries: QueueEntry[] };
 
+type QueueEntryMessage = Extract<WsServerMessage, { type: "queue_entry" }>;
+
+function queueStatus(
+	status: QueueEntryMessage["entry"]["status"],
+): QueueStatus {
+	switch (status) {
+		case "Pending":
+			return QueueStatus.Pending;
+		case "Spinning":
+			return QueueStatus.Spinning;
+		case "Completed":
+			return QueueStatus.Completed;
+		case "Error":
+			return QueueStatus.Error;
+		case "Cancelled":
+			return QueueStatus.Cancelled;
+	}
+}
+
+type QueueDelta =
+	| {
+			kind: "entry";
+			entry: QueueEntry;
+			spin: QueueEntryMessage["spin"];
+			revision: number;
+	  }
+	| { kind: "purged"; entryIds: number[]; revision: number };
+
 export type DockEventPayload =
 	| {
 			kind: "dequeue";
@@ -51,15 +80,26 @@ export type DockEventPayload =
 			slotName: string | undefined;
 	  }
 	| { kind: "spin-completed"; entryId: number | undefined }
-	| { kind: "spin-error"; entryId: number | undefined };
+	| { kind: "spin-error"; entryId: number | undefined }
+	| {
+			kind: "rule-triggered";
+			ruleId: number;
+			ruleName: string;
+			userName: string;
+	  }
+	| {
+			kind: "action-finished";
+			actionId: number;
+			succeeded: boolean;
+			error: string | undefined;
+	  };
 
 export type DockEvent = DockEventPayload & { at: number };
 
 const LOG_LIMIT = 50;
-const DEFAULT_POLL_INTERVAL_MS = 10_000;
+const INDEX_NOT_FOUND = -1;
 
 export interface DockStoreOptions {
-	pollIntervalMs?: number;
 	websocket?: new (_url: string) => SocketLike;
 }
 
@@ -120,18 +160,20 @@ export class DockStore {
 
 	private readonly accessKey: string;
 	private readonly wapiAuth: { headers: Record<string, string> };
-	private readonly pollIntervalMs: number;
 	private readonly socketFactory?: new (
 		_url: string,
 	) => SocketLike;
 
 	private ws: WsClient | null = null;
-	private pollTimer: ReturnType<typeof setInterval> | undefined;
 	private started = false;
+	private syncing = false;
+	private buffered: QueueDelta[] = [];
+	private lastRevision = 0;
+	private syncInFlight: Promise<void> | null = null;
+	private syncRequested = false;
 
 	constructor(accessKey: string, options: DockStoreOptions = {}) {
 		this.accessKey = accessKey;
-		this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
 		this.socketFactory = options.websocket;
 		this.wapiAuth = { headers: { Authorization: `Bearer ${accessKey}` } };
 	}
@@ -140,27 +182,42 @@ export class DockStore {
 		if (this.started) return;
 		this.started = true;
 		void this.loadAll();
-		this.pollTimer = setInterval(
-			() => void this.loadAll(),
-			this.pollIntervalMs,
-		);
 		this.connectSocket();
 	}
 
 	stop(): void {
-		clearInterval(this.pollTimer);
+		this.started = false;
 		this.ws?.close();
 		this.ws = null;
 		this.connection = { kind: "disconnected" };
 	}
 
 	async loadAll(): Promise<void> {
-		const listRes = await wapi.list(undefined, this.wapiAuth);
+		this.syncRequested = true;
+		if (this.syncInFlight) return this.syncInFlight;
+		const run = (async () => {
+			while (this.syncRequested) {
+				this.syncRequested = false;
+				await this.syncOnce();
+			}
+			this.syncInFlight = null;
+		})();
+		this.syncInFlight = run;
+		return run;
+	}
 
+	private async syncOnce(): Promise<void> {
+		this.syncing = true;
+		this.buffered = [];
+		const listRes = await wapi.list(undefined, this.wapiAuth);
+		this.syncing = false;
+		let snapshotLoaded = false;
 		listRes.match(
 			(data) => {
 				this.keyState = "ok";
 				this.queue = { kind: "loaded", entries: data.entries };
+				this.lastRevision = data.revision;
+				snapshotLoaded = true;
 			},
 			(err) => {
 				if (normalizeApiError(err).kind === ApiErrorKind.Unauthorized) {
@@ -168,6 +225,14 @@ export class DockStore {
 				}
 			},
 		);
+		const buffered = this.buffered;
+		this.buffered = [];
+		if (snapshotLoaded) {
+			buffered.sort((a, b) => a.revision - b.revision);
+		}
+		for (const delta of buffered) {
+			this.applyQueueDelta(delta);
+		}
 	}
 
 	async dequeueNext(): Promise<void> {
@@ -187,7 +252,6 @@ export class DockStore {
 					error: normalizeApiError(err),
 				}),
 		);
-		await this.loadAll();
 		this.dequeueBusy = false;
 	}
 
@@ -202,7 +266,6 @@ export class DockStore {
 					error: normalizeApiError(err),
 				}),
 		);
-		await this.loadAll();
 	}
 
 	async cancel(id: number): Promise<void> {
@@ -216,7 +279,6 @@ export class DockStore {
 					error: normalizeApiError(err),
 				}),
 		);
-		await this.loadAll();
 	}
 
 	async enqueue(name: string): Promise<boolean> {
@@ -236,7 +298,6 @@ export class DockStore {
 					error: normalizeApiError(err),
 				}),
 		);
-		await this.loadAll();
 		this.enqueueBusy = false;
 		return added;
 	}
@@ -285,23 +346,102 @@ export class DockStore {
 					};
 				}
 				break;
-			case "spin_started":
-				this.addEvent({
-					kind: "spin-started",
-					entryId: d.entry_id,
-					userName: d.user_name,
-					slotName: d.slot_name,
+			case "auth_ok":
+				void this.loadAll();
+				break;
+			case "queue_entry":
+				this.handleDelta({
+					kind: "entry",
+					entry: {
+						...d.entry,
+						status: queueStatus(d.entry.status),
+					},
+					spin: d.spin ?? null,
+					revision: d.revision,
 				});
-				void this.loadAll();
 				break;
-			case "spin_completed":
-				this.addEvent({ kind: "spin-completed", entryId: d.entry_id });
-				void this.loadAll();
+			case "queue_purged":
+				this.handleDelta({
+					kind: "purged",
+					entryIds: d.entry_ids,
+					revision: d.revision,
+				});
 				break;
-			case "spin_error":
-				this.addEvent({ kind: "spin-error", entryId: d.entry_id });
-				void this.loadAll();
+			case "rule_triggered":
+				this.addEvent({
+					kind: "rule-triggered",
+					ruleId: d.rule_id,
+					ruleName: d.rule_name,
+					userName: d.user_name,
+				});
+				break;
+			case "action_finished":
+				this.addEvent({
+					kind: "action-finished",
+					actionId: d.action_id,
+					succeeded: d.outcome.status === "succeeded",
+					error: d.outcome.status === "failed" ? d.outcome.error : undefined,
+				});
+				break;
+			case "platform_event":
 				break;
 		}
+	}
+
+	private logSpin(entry: QueueEntry, spin: QueueEntryMessage["spin"]): void {
+		switch (entry.status) {
+			case "Spinning":
+				this.addEvent({
+					kind: "spin-started",
+					entryId: entry.id,
+					userName: entry.user_name,
+					slotName: spin?.slot_name,
+				});
+				break;
+			case "Completed":
+				this.addEvent({
+					kind: "spin-completed",
+					entryId: entry.id,
+				});
+				break;
+			case "Error":
+				this.addEvent({ kind: "spin-error", entryId: entry.id });
+				break;
+		}
+	}
+
+	private handleDelta(delta: QueueDelta): void {
+		if (this.syncing) {
+			this.buffered.push(delta);
+			return;
+		}
+		this.applyQueueDelta(delta);
+	}
+
+	private applyQueueDelta(delta: QueueDelta): void {
+		if (delta.revision <= this.lastRevision) return;
+		this.lastRevision = delta.revision;
+		if (delta.kind === "entry") {
+			this.logSpin(delta.entry, delta.spin);
+		}
+		if (this.queue.kind !== "loaded") return;
+		if (delta.kind === "purged") {
+			this.queue = {
+				kind: "loaded",
+				entries: this.queue.entries.filter(
+					(e) => !delta.entryIds.includes(e.id),
+				),
+			};
+			return;
+		}
+		const entries = [...this.queue.entries];
+		const index = entries.findIndex((e) => e.id === delta.entry.id);
+		if (index === INDEX_NOT_FOUND) {
+			entries.push(delta.entry);
+			entries.sort((a, b) => a.id - b.id);
+		} else {
+			entries[index] = delta.entry;
+		}
+		this.queue = { kind: "loaded", entries };
 	}
 }

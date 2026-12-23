@@ -3651,7 +3651,8 @@
       "QueueListResponse": {
         "type": "object",
         "required": [
-          "entries"
+          "entries",
+          "revision"
         ],
         "properties": {
           "entries": {
@@ -3669,6 +3670,11 @@
                 "$ref": "#/components/schemas/QueueEntryId"
               }
             ]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -3920,6 +3926,11 @@
             ]
           }
         ]
+      },
+      "RuleId": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 0
       },
       "RuleResponse": {
         "type": "object",
@@ -4593,6 +4604,42 @@
           }
         }
       },
+      "WsActionOutcome": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "succeeded"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "error",
+              "status"
+            ],
+            "properties": {
+              "error": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "failed"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "WsAuthRole": {
         "type": "string",
         "enum": [
@@ -4639,6 +4686,59 @@
                 "enum": [
                   "complete"
                 ]
+              }
+            }
+          }
+        ]
+      },
+      "WsPlatformEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "user_name",
+              "text",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "chat_message"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "user_name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "user_name",
+              "reward_title",
+              "reward_cost",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "reward_redemption"
+                ]
+              },
+              "reward_cost": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "reward_title": {
+                "type": "string"
+              },
+              "user_name": {
+                "type": "string"
               }
             }
           }
@@ -4745,30 +4845,91 @@
           {
             "type": "object",
             "required": [
-              "entry_id",
-              "slot_id",
-              "slot_name",
-              "slot_rarity",
+              "entry",
+              "revision",
+              "type"
+            ],
+            "properties": {
+              "entry": {
+                "$ref": "#/components/schemas/QueueEntryResponse"
+              },
+              "revision": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "spin": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WsSpinInfo"
+                  }
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "queue_entry"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entry_ids",
+              "revision",
+              "type"
+            ],
+            "properties": {
+              "entry_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/QueueEntryId"
+                }
+              },
+              "revision": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "queue_purged"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "rule_id",
+              "rule_name",
+              "action_id",
+              "platform",
               "user_name",
               "type"
             ],
             "properties": {
-              "entry_id": {
-                "$ref": "#/components/schemas/QueueEntryId"
+              "action_id": {
+                "$ref": "#/components/schemas/ActionId"
               },
-              "slot_id": {
-                "$ref": "#/components/schemas/RouletteSlotId"
+              "platform": {
+                "$ref": "#/components/schemas/PlatformId"
               },
-              "slot_name": {
-                "type": "string"
+              "rule_id": {
+                "$ref": "#/components/schemas/RuleId"
               },
-              "slot_rarity": {
+              "rule_name": {
                 "type": "string"
               },
               "type": {
                 "type": "string",
                 "enum": [
-                  "spin_started"
+                  "rule_triggered"
                 ]
               },
               "user_name": {
@@ -4779,17 +4940,29 @@
           {
             "type": "object",
             "required": [
-              "entry_id",
+              "action_id",
+              "platform",
+              "event_id",
+              "outcome",
               "type"
             ],
             "properties": {
-              "entry_id": {
-                "$ref": "#/components/schemas/QueueEntryId"
+              "action_id": {
+                "$ref": "#/components/schemas/ActionId"
+              },
+              "event_id": {
+                "type": "string"
+              },
+              "outcome": {
+                "$ref": "#/components/schemas/WsActionOutcome"
+              },
+              "platform": {
+                "$ref": "#/components/schemas/PlatformId"
               },
               "type": {
                 "type": "string",
                 "enum": [
-                  "spin_completed"
+                  "action_finished"
                 ]
               }
             }
@@ -4797,22 +4970,49 @@
           {
             "type": "object",
             "required": [
-              "entry_id",
+              "platform",
+              "event_id",
+              "event",
               "type"
             ],
             "properties": {
-              "entry_id": {
-                "$ref": "#/components/schemas/QueueEntryId"
+              "event": {
+                "$ref": "#/components/schemas/WsPlatformEvent"
+              },
+              "event_id": {
+                "type": "string"
+              },
+              "platform": {
+                "$ref": "#/components/schemas/PlatformId"
               },
               "type": {
                 "type": "string",
                 "enum": [
-                  "spin_error"
+                  "platform_event"
                 ]
               }
             }
           }
         ]
+      },
+      "WsSpinInfo": {
+        "type": "object",
+        "required": [
+          "slot_id",
+          "slot_name",
+          "slot_rarity"
+        ],
+        "properties": {
+          "slot_id": {
+            "$ref": "#/components/schemas/RouletteSlotId"
+          },
+          "slot_name": {
+            "type": "string"
+          },
+          "slot_rarity": {
+            "type": "string"
+          }
+        }
       }
     }
   },

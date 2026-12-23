@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -20,6 +21,21 @@ use super::*;
 type TestActions = ActionService<InMemoryActionRepository>;
 type TestRules = RuleService<InMemoryRuleRepository, InMemoryActionRepository>;
 type TestEngine = RuleEngine<InMemoryRuleRepository, InMemoryActionRepository>;
+
+#[derive(Default)]
+struct TestPublisher {
+    events: Mutex<Vec<DomainEvent>>,
+}
+
+impl DomainEventPublisher for TestPublisher {
+    fn publish(&self, event: DomainEvent) {
+        self.events.lock().unwrap().push(event);
+    }
+}
+
+fn test_publisher() -> Arc<TestPublisher> {
+    Arc::new(TestPublisher::default())
+}
 
 async fn setup() -> (Arc<TestRules>, Arc<TestActions>) {
     let actions = Arc::new(TestActions::new(Arc::new(InMemoryActionRepository::new())));
@@ -156,19 +172,24 @@ fn mismatched_trigger_never_matches() {
 #[tokio::test]
 async fn engine_forwards_matching_event_only() {
     let (rules, actions) = setup().await;
-    let action_id = seed_action(&actions, ActionKind::EnqueueRoulette).await;
-    rules
+    let expected_action = seed_action(&actions, ActionKind::EnqueueRoulette).await;
+    let rule = rules
         .create(
             "spin",
             true,
             RuleTrigger::ChatMessage,
             chat_conditions(),
-            action_id,
+            expected_action,
         )
         .await
         .unwrap();
 
-    let engine = TestEngine::new(Arc::clone(&rules), Arc::clone(&actions));
+    let publisher = test_publisher();
+    let engine = TestEngine::new(
+        Arc::clone(&rules),
+        Arc::clone(&actions),
+        Arc::clone(&publisher) as Arc<dyn DomainEventPublisher>,
+    );
     let (tx, mut rx) = mpsc::channel(1);
     let (btx, brx) = broadcast::channel(1);
     let handle = tokio::spawn(async move { engine.run(brx, tx).await });
@@ -181,6 +202,20 @@ async fn engine_forwards_matching_event_only() {
 
     drop(btx);
     handle.await.unwrap();
+    let events = publisher.events.lock().unwrap();
+    assert_eq!(events.len(), 1);
+    assert!(matches!(
+        &events[0],
+        DomainEvent::RuleTriggered {
+            rule_id,
+            rule_name,
+            action_id,
+            source,
+        } if *rule_id == rule.id
+            && rule_name == "spin"
+            && *action_id == expected_action
+            && source.event_id == "msg-1"
+    ));
 }
 
 #[tokio::test]
@@ -198,7 +233,7 @@ async fn engine_reloads_after_rule_disabled() {
         .await
         .unwrap();
 
-    let engine = TestEngine::new(Arc::clone(&rules), Arc::clone(&actions));
+    let engine = TestEngine::new(Arc::clone(&rules), Arc::clone(&actions), test_publisher());
     let (tx, mut rx) = mpsc::channel(1);
     let (btx, brx) = broadcast::channel(1);
     let handle = tokio::spawn(async move { engine.run(brx, tx).await });
@@ -233,7 +268,7 @@ async fn engine_reloads_after_action_deleted() {
         .await
         .unwrap();
 
-    let engine = TestEngine::new(Arc::clone(&rules), Arc::clone(&actions));
+    let engine = TestEngine::new(Arc::clone(&rules), Arc::clone(&actions), test_publisher());
     let (tx, mut rx) = mpsc::channel(1);
     let (btx, brx) = broadcast::channel(1);
     let handle = tokio::spawn(async move { engine.run(brx, tx).await });
@@ -318,7 +353,7 @@ async fn reload_loads_actions_once_instead_of_looking_up_each_rule() {
         .unwrap();
 
     allow_lookup.store(false, Ordering::SeqCst);
-    let engine = RuleEngine::new(Arc::clone(&rules), Arc::clone(&actions));
+    let engine = RuleEngine::new(Arc::clone(&rules), Arc::clone(&actions), test_publisher());
     let (tx, mut rx) = mpsc::channel(1);
     let (btx, brx) = broadcast::channel(1);
     let handle = tokio::spawn(async move { engine.run(brx, tx).await });

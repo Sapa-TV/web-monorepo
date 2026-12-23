@@ -7,6 +7,7 @@ use tokio::sync::{broadcast, mpsc};
 use crate::actions::event::ActionEvent;
 use crate::actions::service::ActionService;
 use crate::error::RuleServiceError;
+use crate::events::{DomainEvent, DomainEventPublisher};
 use crate::rules::service::RuleService;
 use model::actions::ActionId;
 use model::actions::action::Action;
@@ -26,6 +27,7 @@ where
 {
     rules: Arc<RuleService<R, A>>,
     actions: Arc<ActionService<A>>,
+    events: Arc<dyn DomainEventPublisher>,
 }
 
 #[non_exhaustive]
@@ -43,8 +45,16 @@ where
     R: RuleRepository,
     A: ActionRepository,
 {
-    pub fn new(rules: Arc<RuleService<R, A>>, actions: Arc<ActionService<A>>) -> Self {
-        Self { rules, actions }
+    pub fn new(
+        rules: Arc<RuleService<R, A>>,
+        actions: Arc<ActionService<A>>,
+        events: Arc<dyn DomainEventPublisher>,
+    ) -> Self {
+        Self {
+            rules,
+            actions,
+            events,
+        }
     }
 
     pub async fn run(
@@ -129,6 +139,12 @@ where
                 tracing::warn!("rule engine: action bus closed, stopping");
                 return;
             }
+            self.events.publish(DomainEvent::RuleTriggered {
+                rule_id: compiled.rule.id,
+                rule_name: compiled.rule.name.clone(),
+                action_id: compiled.action.id,
+                source: Arc::clone(event),
+            });
         }
     }
 }

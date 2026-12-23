@@ -13,4 +13,6 @@ pub enum ExecutorError {
     Queue(#[from] QueueServiceError),
     #[error("platform action error: {0}")]
     Platform(#[from] ActionError),
+    #[error("unsupported action kind: {0}")]
+    Unsupported(String),
 }
