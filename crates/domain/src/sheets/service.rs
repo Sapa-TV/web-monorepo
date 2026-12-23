@@ -1,8 +1,10 @@
+use std::collections::HashSet;
+use std::hash::Hash;
 use std::mem;
 use std::sync::Arc;
 use std::sync::nonpoison::Mutex;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::error::SheetsError;
@@ -102,49 +104,54 @@ impl ImportReport {
     }
 }
 
-pub fn order_key(title: Option<&str>, customer: &str) -> String {
-    format!(
-        "{}|{}",
-        title.unwrap_or("").to_lowercase(),
-        customer.to_lowercase()
-    )
+#[derive(Debug, Hash, PartialEq, Eq)]
+struct OrderKey {
+    title: String,
+    customer: String,
 }
 
-pub fn new_games_only(existing: &[GameOrder], parsed: Vec<NewGameOrder>) -> Vec<NewGameOrder> {
-    let keys: Vec<String> = existing
-        .iter()
-        .map(|o| order_key(o.title.as_deref(), &o.customer_name))
-        .collect();
-    parsed
-        .into_iter()
-        .filter(|o| !keys.contains(&order_key(o.title.as_deref(), &o.customer_name)))
-        .collect()
+impl OrderKey {
+    fn new(title: Option<&str>, customer: &str) -> Self {
+        Self {
+            title: title.unwrap_or_default().to_lowercase(),
+            customer: customer.to_lowercase(),
+        }
+    }
 }
 
-pub fn new_movies_only(existing: &[MovieOrder], parsed: Vec<NewMovieOrder>) -> Vec<NewMovieOrder> {
-    let keys: Vec<String> = existing
-        .iter()
-        .map(|o| order_key(o.title.as_deref(), &o.customer_name))
-        .collect();
-    parsed
-        .into_iter()
-        .filter(|o| !keys.contains(&order_key(o.title.as_deref(), &o.customer_name)))
-        .collect()
+#[derive(Debug, Hash, PartialEq, Eq)]
+struct VipKey {
+    customer: String,
+    kind: VipKind,
+    date: NaiveDate,
 }
 
-pub fn vip_key(customer: &str, kind: VipKind, date: chrono::NaiveDate) -> String {
-    format!("{}|{kind:?}|{date}", customer.to_lowercase())
+impl VipKey {
+    fn new(customer: &str, kind: VipKind, date: NaiveDate) -> Self {
+        Self {
+            customer: customer.to_lowercase(),
+            kind,
+            date,
+        }
+    }
 }
 
-pub fn new_vip_only(existing: &[VipRecord], parsed: Vec<NewVipRecord>) -> Vec<NewVipRecord> {
-    let keys: Vec<String> = existing
-        .iter()
-        .map(|r| vip_key(&r.customer_name, r.kind, r.roulette_date))
-        .collect();
-    parsed
-        .into_iter()
-        .filter(|r| !keys.contains(&vip_key(&r.customer_name, r.kind, r.roulette_date)))
-        .collect()
+fn fresh_only<K, T>(
+    existing: impl IntoIterator<Item = K>,
+    parsed: Vec<T>,
+    key: impl Fn(&T) -> K,
+) -> Vec<T>
+where
+    K: Hash + Eq,
+{
+    let mut seen: HashSet<K> = existing.into_iter().collect();
+    let mut fresh = Vec::new();
+    for item in parsed {
+        if seen.insert(key(&item)) {
+            fresh.push(item);
+        }
+    }
+    fresh
 }
 
 struct SyncState {
@@ -248,7 +255,13 @@ where
     ) -> Result<ImportCount, SheetsError> {
         let total = parsed.len() as u32;
         let existing = self.game_service.list(GameOrderFilter::default()).await?;
-        let fresh = new_games_only(&existing, parsed);
+        let fresh = fresh_only(
+            existing
+                .iter()
+                .map(|o| OrderKey::new(o.title.as_deref(), &o.customer_name)),
+            parsed,
+            |o| OrderKey::new(o.title.as_deref(), &o.customer_name),
+        );
         let imported = fresh.len() as u32;
         for order in fresh {
             self.game_service.create(order).await?;
@@ -262,7 +275,13 @@ where
     ) -> Result<ImportCount, SheetsError> {
         let total = parsed.len() as u32;
         let existing = self.movie_service.list(MovieOrderFilter::default()).await?;
-        let fresh = new_movies_only(&existing, parsed);
+        let fresh = fresh_only(
+            existing
+                .iter()
+                .map(|o| OrderKey::new(o.title.as_deref(), &o.customer_name)),
+            parsed,
+            |o| OrderKey::new(o.title.as_deref(), &o.customer_name),
+        );
         let imported = fresh.len() as u32;
         for order in fresh {
             self.movie_service.create(order).await?;
@@ -273,7 +292,13 @@ where
     pub async fn import_vip(&self, parsed: Vec<NewVipRecord>) -> Result<ImportCount, SheetsError> {
         let total = parsed.len() as u32;
         let existing = self.vip_service.list(VipRecordFilter::default()).await?;
-        let fresh = new_vip_only(&existing, parsed);
+        let fresh = fresh_only(
+            existing
+                .iter()
+                .map(|r| VipKey::new(&r.customer_name, r.kind, r.roulette_date)),
+            parsed,
+            |r| VipKey::new(&r.customer_name, r.kind, r.roulette_date),
+        );
         let imported = fresh.len() as u32;
         let today = chrono::Utc::now().date_naive();
         for record in fresh {

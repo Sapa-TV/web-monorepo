@@ -61,13 +61,6 @@ fn test_service() -> SheetsService<
     )
 }
 
-#[test]
-fn dedup_games_by_title_and_customer() {
-    let existing: Vec<GameOrder> = vec![];
-    let parsed = vec![game(Some("Test Game"), "user_one"), game(None, "user_one")];
-    assert_eq!(new_games_only(&existing, parsed).len(), 2);
-}
-
 #[tokio::test]
 async fn import_games_counts_skipped_duplicates() {
     let svc = test_service();
@@ -77,24 +70,41 @@ async fn import_games_counts_skipped_duplicates() {
 
     let count = svc
         .import_games(vec![
-            game(Some("Test Game"), "user_one"),
+            game(Some("test game"), "USER_ONE"),
             game(Some("Test Game"), "user_three"),
+            game(Some("TEST GAME"), "User_Three"),
+            game(None, "user_four"),
+            game(None, "user_four"),
         ])
         .await
         .unwrap();
-    assert_eq!(count, ImportCount::new(1, 1));
+    assert_eq!(count, ImportCount::new(2, 3));
 }
 
 #[tokio::test]
 async fn import_vip_dedupes_by_customer_kind_and_date() {
     let svc = test_service();
     let date = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
-    let record = || NewVipRecord::new("vip_user".to_string(), None, VipKind::Vip, date, None, None);
+    let other_date = NaiveDate::from_ymd_opt(2026, 10, 2).unwrap();
+    let record = |customer: &str, kind: VipKind, date: NaiveDate| {
+        NewVipRecord::new(customer.to_string(), None, kind, date, None, None)
+    };
 
-    let first = svc.import_vip(vec![record()]).await.unwrap();
-    assert_eq!(first, ImportCount::new(1, 0));
+    let first = svc
+        .import_vip(vec![
+            record("vip_user", VipKind::Vip, date),
+            record("VIP_USER", VipKind::Vip, date),
+            record("vip_user", VipKind::Unvip, date),
+            record("vip_user", VipKind::Vip, other_date),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(first, ImportCount::new(3, 1));
 
-    let second = svc.import_vip(vec![record()]).await.unwrap();
+    let second = svc
+        .import_vip(vec![record("VIP_USER", VipKind::Vip, date)])
+        .await
+        .unwrap();
     assert_eq!(second, ImportCount::new(0, 1));
 }
 
