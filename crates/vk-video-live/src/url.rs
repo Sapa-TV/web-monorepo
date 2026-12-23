@@ -1,13 +1,25 @@
-pub(crate) fn encode_component(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for byte in value.as_bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                out.push(*byte as char)
-            }
-            other => out.push_str(&format!("%{other:02X}")),
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+
+const QUERY_ENCODE_SET: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+
+fn push_pairs(out: &mut String, params: &[(&str, &str)]) {
+    for (index, (key, value)) in params.iter().enumerate() {
+        if index > 0 {
+            out.push('&');
         }
+        out.extend(utf8_percent_encode(key, QUERY_ENCODE_SET));
+        out.push('=');
+        out.extend(utf8_percent_encode(value, QUERY_ENCODE_SET));
     }
+}
+
+pub(crate) fn encode_pairs(params: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    push_pairs(&mut out, params);
     out
 }
 
@@ -15,10 +27,9 @@ pub(crate) fn append_query(base: &str, params: &[(&str, &str)]) -> String {
     if params.is_empty() {
         return base.to_string();
     }
-    let query = params
-        .iter()
-        .map(|(k, v)| format!("{}={}", encode_component(k), encode_component(v)))
-        .collect::<Vec<_>>()
-        .join("&");
-    format!("{base}?{query}")
+    let mut out = String::with_capacity(base.len() + 1);
+    out.push_str(base);
+    out.push('?');
+    push_pairs(&mut out, params);
+    out
 }

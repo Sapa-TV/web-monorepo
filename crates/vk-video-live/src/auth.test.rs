@@ -52,24 +52,9 @@ fn client() -> OAuthClient {
 }
 
 #[test]
-fn base64_encode_standard_vectors() {
-    assert_eq!(base64_encode(b""), "");
-    assert_eq!(base64_encode(b"f"), "Zg==");
-    assert_eq!(base64_encode(b"fo"), "Zm8=");
-    assert_eq!(base64_encode(b"foo"), "Zm9v");
-    assert_eq!(base64_encode(b"foob"), "Zm9vYg==");
-    assert_eq!(base64_encode(b"fooba"), "Zm9vYmE=");
-    assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
-}
-
-#[test]
-fn encode_component_keeps_unreserved_only() {
-    assert_eq!(encode_component("abc-._~123"), "abc-._~123");
-    assert_eq!(
-        encode_component("https://sapa-tv.ru/creds-callback/twitch"),
-        "https%3A%2F%2Fsapa-tv.ru%2Fcreds-callback%2Ftwitch"
-    );
-    assert_eq!(encode_component("a b+c"), "a%20b%2Bc");
+fn authorize_url_keeps_unreserved_and_encodes_reserved() {
+    let url = client().authorize_url("https://x.example/cb", &[], "abc-._~ +:/");
+    assert!(url.ends_with("&state=abc-._~%20%2B%3A%2F"));
 }
 
 #[test]
@@ -96,6 +81,19 @@ fn authorize_url_without_scope_and_state() {
     assert!(url.ends_with("&response_type=code"));
     assert!(!url.contains("scope="));
     assert!(!url.contains("state="));
+}
+
+#[tokio::test]
+async fn basic_auth_pads_and_uses_standard_alphabet() {
+    let transport = FakeTransport::new(Ok(
+        r#"{"access_token":"at","refresh_token":"rt","expires_in":1}"#.to_string(),
+    ));
+    OAuthClient::new("????", "")
+        .exchange_code(&transport, "c", "https://x.example/cb")
+        .await
+        .unwrap();
+
+    assert_eq!(transport.last().auth, "Basic Pz8/Pzo=");
 }
 
 #[tokio::test]

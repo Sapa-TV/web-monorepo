@@ -1,8 +1,10 @@
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 
 use crate::error::{Error, Result};
 use crate::transport::Transport;
-use crate::url::encode_component;
+use crate::url::{append_query, encode_pairs};
 
 pub const AUTHORIZE_URL: &str = "https://auth.live.vkvideo.ru/app/oauth2/authorize";
 pub const TOKEN_URL: &str = "https://api.live.vkvideo.ru/oauth/server/token";
@@ -18,8 +20,6 @@ pub const INGRESS_SCOPES: &[&str] = &[
     "channel:points:rewards:demands",
     "channel:stream:settings",
 ];
-
-const BASE64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 #[derive(Debug, Clone)]
 #[non_exhaustive]
@@ -62,21 +62,19 @@ impl OAuthClient {
     }
 
     pub fn authorize_url(&self, redirect_uri: &str, scopes: &[&str], state: &str) -> String {
-        let mut url = String::from(AUTHORIZE_URL);
-        url.push_str("?client_id=");
-        url.push_str(&encode_component(&self.client_id));
-        url.push_str("&redirect_uri=");
-        url.push_str(&encode_component(redirect_uri));
-        url.push_str("&response_type=code");
+        let scope = scopes.join(",");
+        let mut params: Vec<(&str, &str)> = vec![
+            ("client_id", self.client_id.as_str()),
+            ("redirect_uri", redirect_uri),
+            ("response_type", "code"),
+        ];
         if !scopes.is_empty() {
-            url.push_str("&scope=");
-            url.push_str(&encode_component(&scopes.join(",")));
+            params.push(("scope", &scope));
         }
         if !state.is_empty() {
-            url.push_str("&state=");
-            url.push_str(&encode_component(state));
+            params.push(("state", state));
         }
-        url
+        append_query(AUTHORIZE_URL, &params)
     }
 
     pub async fn exchange_code<T: Transport>(
@@ -115,7 +113,7 @@ impl OAuthClient {
     ) -> Result<()> {
         let form = [("token", token), ("token_type_hint", hint.as_str())];
         transport
-            .post_form(REVOKE_URL, &self.basic_auth(), &form_body(&form))
+            .post_form(REVOKE_URL, &self.basic_auth(), &encode_pairs(&form))
             .await?;
         Ok(())
     }
@@ -126,45 +124,15 @@ impl OAuthClient {
         form: &[(&str, &str)],
     ) -> Result<TokenResponse> {
         let body = transport
-            .post_form(TOKEN_URL, &self.basic_auth(), &form_body(form))
+            .post_form(TOKEN_URL, &self.basic_auth(), &encode_pairs(form))
             .await?;
         serde_json::from_str(&body).map_err(|e| Error::Protocol(format!("token response: {e}")))
     }
 
     fn basic_auth(&self) -> String {
         let credentials = format!("{}:{}", self.client_id, self.client_secret);
-        format!("Basic {}", base64_encode(credentials.as_bytes()))
+        format!("Basic {}", STANDARD.encode(credentials.as_bytes()))
     }
-}
-
-fn form_body(form: &[(&str, &str)]) -> String {
-    form.iter()
-        .map(|(k, v)| format!("{}={}", encode_component(k), encode_component(v)))
-        .collect::<Vec<_>>()
-        .join("&")
-}
-
-fn base64_encode(data: &[u8]) -> String {
-    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-    for chunk in data.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = u32::from(*chunk.get(1).unwrap_or(&0));
-        let b2 = u32::from(*chunk.get(2).unwrap_or(&0));
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(BASE64_TABLE[(n >> 18) as usize & 63] as char);
-        out.push(BASE64_TABLE[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 {
-            BASE64_TABLE[(n >> 6) as usize & 63] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            BASE64_TABLE[n as usize & 63] as char
-        } else {
-            '='
-        });
-    }
-    out
 }
 
 #[cfg(test)]
