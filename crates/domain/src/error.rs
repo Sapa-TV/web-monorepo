@@ -37,7 +37,7 @@ impl ErrorStatus for RepositoryError {
     fn status_code(&self) -> http::StatusCode {
         match self {
             RepositoryError::Conflict(_) => http::StatusCode::CONFLICT,
-            _ => http::StatusCode::INTERNAL_SERVER_ERROR,
+            RepositoryError::Database(_) => http::StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 }
@@ -45,8 +45,11 @@ impl ErrorStatus for RepositoryError {
 impl ErrorStatus for ConfigError {
     fn status_code(&self) -> http::StatusCode {
         match self {
+            ConfigError::MissingField { .. }
+            | ConfigError::InvalidCsrfTtl
+            | ConfigError::InvalidWidgetAccessKey
+            | ConfigError::InvalidValue { .. } => http::StatusCode::BAD_REQUEST,
             ConfigError::Repo(re) => re.status_code(),
-            _ => http::StatusCode::BAD_REQUEST,
         }
     }
 }
@@ -119,9 +122,15 @@ mod tests {
 
     #[test]
     fn config_validation_errors_are_bad_requests() {
-        assert_eq!(
-            ConfigError::InvalidCsrfTtl.status_code(),
-            StatusCode::BAD_REQUEST
-        );
+        for error in [
+            ConfigError::MissingField { field: "client_id" },
+            ConfigError::InvalidCsrfTtl,
+            ConfigError::InvalidWidgetAccessKey,
+            ConfigError::InvalidValue {
+                field: "session.ttl_secs",
+            },
+        ] {
+            assert_eq!(error.status_code(), StatusCode::BAD_REQUEST);
+        }
     }
 }

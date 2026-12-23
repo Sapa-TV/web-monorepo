@@ -3,7 +3,6 @@ use thiserror::Error;
 use crate::error::RepositoryError;
 
 #[derive(Debug, Error)]
-#[non_exhaustive]
 pub enum ConfigError {
     #[error("twitch config field `{field}` is required")]
     MissingField { field: &'static str },
