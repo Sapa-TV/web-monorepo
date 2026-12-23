@@ -118,8 +118,7 @@
 			<!-- eslint-disable svelte/no-inline-styles : dynamic animation values -->
 			<div class="viewport" style:width="{VIEW_W}px">
 				<img
-					class="arrow"
-					class:arrow--live={stage.kind === "spinning"}
+					class={["arrow", { "arrow--live": stage.kind === "spinning" }]}
 					src="/roulette/arrow.png"
 					alt=""
 					style:transform="translateX(-50%) rotate({arrowAngle}deg)"

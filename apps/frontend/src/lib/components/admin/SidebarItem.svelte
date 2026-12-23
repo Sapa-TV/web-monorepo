@@ -12,8 +12,7 @@
 </script>
 
 <a
-	class="sidebar-item"
-	class:active
+	class={["sidebar-item", { active }]}
 	{href}
 	aria-current={active ? "page" : undefined}
 >

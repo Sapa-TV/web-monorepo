@@ -120,7 +120,7 @@
 		</div>
 	</div>
 
-	<div id="site-menu" class="site-menu" class:open={menuOpen}>
+	<div id="site-menu" class={["site-menu", { open: menuOpen }]}>
 		<a class="menu-link" href={resolve("games")}>Игры</a>
 		<a class="menu-link" href={resolve("movies")}>Фильмы</a>
 		<a class="menu-link" href={resolve("article/steam-youtube-1200")}>

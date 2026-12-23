@@ -87,8 +87,7 @@
 				<nav class="lang-switch" aria-label={labels.language}>
 					{#each STEAM_YOUTUBE_1200_LOCALES as locale (locale.lang)}
 						<a
-							class="lang-link"
-							class:active={locale.lang === lang}
+							class={["lang-link", { active: locale.lang === lang }]}
 							href={`${resolve(locale.route)}${page.url.hash}`}
 							hreflang={locale.lang}
 							lang={locale.lang}

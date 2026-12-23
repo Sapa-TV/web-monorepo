@@ -131,7 +131,7 @@
 					</thead>
 					<tbody>
 						{#each crud.items as slot (slot.id)}
-							{@const rarity = rarityOf(slot.rarity_id)}
+							{const rarity = $derived(rarityOf(slot.rarity_id))}
 							<tr>
 								<td>{slot.name}</td>
 								<td>

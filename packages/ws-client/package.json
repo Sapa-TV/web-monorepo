@@ -11,7 +11,7 @@
 		"check:generated": "node ./scripts/generate.mjs --check"
 	},
 	"devDependencies": {
-		"swagger-typescript-api": "^13.12.6"
+		"swagger-typescript-api": "^13.15.0"
 	},
 	"main": "./src/index.ts",
 	"types": "./src/index.ts",

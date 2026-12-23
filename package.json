@@ -12,12 +12,12 @@
 	"keywords": [],
 	"author": "Th0rN13",
 	"license": "MIT",
-	"packageManager": "pnpm@12.18.0",
+	"packageManager": "pnpm@12.30.1",
 	"devDependencies": {
-		"@ast-grep/cli": "^0.45.0",
+		"@ast-grep/cli": "^0.51.4",
 		"@biomejs/biome": "2.6.11",
-		"concurrently": "^10.0.4",
-		"dotenv-cli": "^11.0.0",
-		"turbo": "^2.10.9"
+		"concurrently": "^10.1.0",
+		"dotenv-cli": "^11.1.0",
+		"turbo": "^2.11.17"
 	}
 }

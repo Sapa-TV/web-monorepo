@@ -108,7 +108,7 @@
 
 			<div class="account__providers">
 				{#each PROVIDERS as provider (provider)}
-					{@const link = linked(provider)}
+					{const link = $derived(linked(provider))}
 					<div class="account__provider">
 						<div class="account__identity">
 							{#if provider === "twitch"}

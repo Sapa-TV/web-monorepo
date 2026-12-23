@@ -9,7 +9,7 @@
 	let { wide = false, children }: Props = $props();
 </script>
 
-<section class="card" class:card--wide={wide}>
+<section class={["card", { "card--wide": wide }]}>
 	{@render children?.()}
 </section>
 

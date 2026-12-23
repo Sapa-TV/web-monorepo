@@ -12,14 +12,14 @@
 	},
 	"dependencies": {
 		"@sapa-tv-ru/catalog-contract": "workspace:*",
-		"fflate": "^0.8.2"
+		"fflate": "^0.8.4"
 	},
 	"devDependencies": {
 		"@crxjs/vite-plugin": "^3.0.0",
-		"@types/chrome": "^0.3.7",
-		"playwright-core": "^1.66.0",
+		"@types/chrome": "^0.3.10",
+		"playwright-core": "^1.66.1",
 		"typescript": "^6.0.3",
-		"vite": "^8.0.16",
-		"vitest": "^4.1.8"
+		"vite": "^8.4.5",
+		"vitest": "^5.1.2"
 	}
 }

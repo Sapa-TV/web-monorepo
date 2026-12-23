@@ -40,9 +40,7 @@
 
 {#if visible}
 	<button
-		class="push-toggle"
-		class:active={subscribed}
-		class:with-label={label}
+		class={["push-toggle", { active: subscribed, "with-label": label }]}
 		type="button"
 		{title}
 		aria-label={title}

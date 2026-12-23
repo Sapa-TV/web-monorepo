@@ -17,7 +17,7 @@
 </script>
 
 <!-- eslint-disable-next-line svelte/no-inline-styles : glow color comes from DB -->
-<div class="item" class:item--win={win} style:--glow={glow}>
+<div class={["item", { "item--win": win }]} style:--glow={glow}>
 	<img class="item__card" src={image} alt={name} onerror={fallbackImage} />
 	<span class="item__name">{name}</span>
 </div>

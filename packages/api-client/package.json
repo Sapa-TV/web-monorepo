@@ -15,8 +15,8 @@
 		"neverthrow": "^8.2.0"
 	},
 	"devDependencies": {
-		"swagger-typescript-api": "^13.12.6",
-		"vitest": "^4.1.8"
+		"swagger-typescript-api": "^13.15.0",
+		"vitest": "^5.1.2"
 	},
 	"main": "./src/index.ts",
 	"types": "./src/index.ts"
