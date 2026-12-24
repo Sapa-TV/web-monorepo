@@ -96,34 +96,16 @@ impl VkVideoLiveTransport {
             .text()
             .await
             .map_err(|e| VkVideoLiveError::Http(format!("body read: {e}")))?;
-        let redacted = redact_tokens(&text);
+        let bytes = text.len();
         if status.is_success() {
-            tracing::debug!(%method, %url, %status, body = %redacted, "vk video live api response");
+            tracing::debug!(%method, %url, %status, bytes, "vk video live api response");
             Ok(text)
         } else {
-            tracing::warn!(%method, %url, %status, body = %redacted, "vk video live api error");
-            Err(VkVideoLiveError::Status(
-                status.as_u16(),
-                format!("{method} {url}: {redacted}"),
-            ))
+            let detail = VkVideoLiveError::detail(&text);
+            tracing::warn!(%method, %url, %status, %detail, "vk video live api error");
+            Err(VkVideoLiveError::Status(status.as_u16(), detail))
         }
     }
-}
-
-fn redact_tokens(body: &str) -> String {
-    let mut out = body.to_string();
-    for field in ["\"access_token\":\"", "\"refresh_token\":\""] {
-        let mut search_from = 0;
-        while let Some(rel) = out[search_from..].find(field) {
-            let value_start = search_from + rel + field.len();
-            let Some(end) = out[value_start..].find('"').map(|i| value_start + i) else {
-                break;
-            };
-            out.replace_range(value_start..end, "***");
-            search_from = value_start + 3;
-        }
-    }
-    out
 }
 
 impl Transport for VkVideoLiveTransport {
@@ -405,7 +387,10 @@ where
 fn map_vk_video_live(e: VkVideoLiveError) -> PlatformError {
     match e {
         VkVideoLiveError::Http(m) => PlatformError::Auth(format!("vk video live oauth: {m}")),
-        other => PlatformError::Auth(format!("vk video live: {other}")),
+        VkVideoLiveError::Status(code, detail) => {
+            PlatformError::Auth(format!("vk video live oauth status {code}: {detail}"))
+        }
+        VkVideoLiveError::Protocol(m) => PlatformError::Auth(format!("vk video live: {m}")),
     }
 }
 
@@ -414,13 +399,13 @@ fn map_auth_refresh(e: VkVideoLiveError) -> PlatformError {
         VkVideoLiveError::Http(m) => {
             PlatformError::AuthTransient(format!("vk video live oauth transport: {m}"))
         }
-        VkVideoLiveError::Status(code, m) if code == 429 || code >= 500 => {
-            PlatformError::AuthTransient(format!("vk video live oauth status {code}: {m}"))
+        VkVideoLiveError::Status(code, detail) if code == 429 || code >= 500 => {
+            PlatformError::AuthTransient(format!("vk video live oauth status {code}: {detail}"))
         }
-        VkVideoLiveError::Status(code, m) => {
-            PlatformError::Auth(format!("vk video live oauth status {code}: {m}"))
+        VkVideoLiveError::Status(code, detail) => {
+            PlatformError::Auth(format!("vk video live oauth status {code}: {detail}"))
         }
-        other => PlatformError::Auth(format!("vk video live oauth: {other}")),
+        VkVideoLiveError::Protocol(m) => PlatformError::Auth(format!("vk video live oauth: {m}")),
     }
 }
 

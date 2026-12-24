@@ -91,15 +91,14 @@ where
 }
 
 fn map_vk_video_live(e: VkVideoLiveError) -> ActionError {
-    let message = e.to_string();
-    if message.contains("send_too_fast") {
+    if matches!(&e, VkVideoLiveError::Status(_, detail) if detail.code() == Some("send_too_fast")) {
         tracing::warn!(
             platform = "vk_video_live",
             "chat send rejected: send_too_fast"
         );
         return ActionError::RateLimited;
     }
-    ActionError::Api(message)
+    ActionError::Api(e.to_string())
 }
 
 #[cfg(test)]

@@ -54,6 +54,7 @@ test-support = ["dep:storage-inmemory", "model/test-support", "storage-sqlite/te
 model = { workspace = true, features = ["test-support"] }
 storage-inmemory = { workspace = true }
 storage-sqlite = { workspace = true, features = ["test-support"] }
+tracing-subscriber = { workspace = true }
 
 [lints]
 workspace = true

@@ -180,10 +180,7 @@ fn push_event_from(platform: PlatformId, event: events::PushEvent) -> Option<Pla
 }
 
 fn map_ws(e: VkVideoLiveError) -> PlatformError {
-    match e {
-        VkVideoLiveError::Http(m) => PlatformError::WebSocket(m),
-        other => PlatformError::WebSocket(other.to_string()),
-    }
+    PlatformError::WebSocket(e.to_string())
 }
 
 #[cfg(test)]

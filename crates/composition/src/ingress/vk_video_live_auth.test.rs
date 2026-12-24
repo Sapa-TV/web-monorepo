@@ -1,7 +1,10 @@
+use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::Notify;
 use tokio::task::yield_now;
+use tracing::subscriber::set_default;
+use tracing_subscriber::fmt::MakeWriter;
 
 use crate::config::vk_video_live::VkVideoLiveConfig;
 use crate::platform::PlatformCredentialService;
@@ -305,26 +308,91 @@ async fn exercise_platform_auth<A: PlatformAuth>(auth: &A) {
     assert!(!auth.is_configured().await.unwrap());
 }
 
-#[test]
-fn redact_tokens_masks_token_values() {
-    let body = r#"{"access_token":"secret-access","expires_in":2592000,"refresh_token":"secret-refresh","token_type":"Bearer"}"#;
-    let redacted = redact_tokens(body);
-    assert_eq!(
-        redacted,
-        r#"{"access_token":"***","expires_in":2592000,"refresh_token":"***","token_type":"Bearer"}"#
-    );
+#[derive(Clone, Default)]
+struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+
+impl Write for LogBuffer {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
-#[test]
-fn redact_tokens_leaves_other_bodies_untouched() {
-    let body = r#"{"error":"invalid_grant","error_description":"Invalid grant_type parameters"}"#;
-    assert_eq!(redact_tokens(body), body);
+impl<'a> MakeWriter<'a> for LogBuffer {
+    type Writer = Self;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+#[tokio::test]
+async fn response_logs_never_leak_token_values() {
+    let bodies = [
+        r#"{"access_token":"secret-access","refresh_token":"secret-refresh","expires_in":3600}"#,
+        r#"{ "access_token": "secret-spaced" }"#,
+        r#"{"data":{"token":"secret-ws-token"}}"#,
+        r#"{"error":"invalid_grant","error_description":"Invalid grant_type parameters","access_token":"secret-in-error"}"#,
+        "not a json body with secret-raw-token",
+    ];
+    let buffer = LogBuffer::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(buffer.clone())
+        .with_max_level(tracing::Level::DEBUG)
+        .finish();
+
+    let errors = async {
+        let _guard = set_default(subscriber);
+        let mut errors = Vec::new();
+        for body in bodies {
+            let resp = reqwest::Response::from(
+                http::Response::builder()
+                    .status(http::StatusCode::BAD_REQUEST)
+                    .body(body)
+                    .unwrap(),
+            );
+            if let Err(e) = VkVideoLiveTransport::body("GET", "https://example.test", resp).await {
+                errors.push(e.to_string());
+            }
+        }
+        errors
+    }
+    .await;
+
+    let logs = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+    for secret in [
+        "secret-access",
+        "secret-refresh",
+        "secret-spaced",
+        "secret-ws-token",
+        "secret-in-error",
+        "secret-raw-token",
+    ] {
+        assert!(!logs.contains(secret), "secret leaked into logs: {secret}");
+        assert!(
+            errors.iter().all(|e| !e.contains(secret)),
+            "secret leaked into error: {secret}"
+        );
+    }
+    assert!(logs.contains("vk video live api error"));
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("invalid_grant: Invalid grant_type parameters"))
+    );
 }
 
 #[test]
 fn oauth_server_error_is_retryable() {
     assert!(matches!(
-        map_auth_refresh(VkVideoLiveError::Status(503, "down".into())),
+        map_auth_refresh(VkVideoLiveError::Status(
+            503,
+            VkVideoLiveError::detail(r#"{"error":"down"}"#)
+        )),
         PlatformError::AuthTransient(_)
     ));
 }
@@ -332,7 +400,10 @@ fn oauth_server_error_is_retryable() {
 #[test]
 fn oauth_invalid_grant_is_terminal() {
     assert!(matches!(
-        map_auth_refresh(VkVideoLiveError::Status(400, "invalid_grant".into())),
+        map_auth_refresh(VkVideoLiveError::Status(
+            400,
+            VkVideoLiveError::detail(r#"{"error":"invalid_grant"}"#)
+        )),
         PlatformError::Auth(_)
     ));
 }

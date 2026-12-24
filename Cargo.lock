@@ -609,6 +609,7 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tokio-util",
  "tracing",
+ "tracing-subscriber",
  "twitch_api",
  "twitch_oauth2",
  "url",

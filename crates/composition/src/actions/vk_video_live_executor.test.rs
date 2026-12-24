@@ -165,8 +165,9 @@ async fn offline_stream_maps_to_api_error() {
 async fn send_too_fast_response_maps_to_rate_limited() {
     let (executor, _credentials) = executor_with_creds(FakeTransport::new(vec![
         Ok(CHANNEL_ONLINE.to_string()),
-        Err(VkVideoLiveError::Http(
-            "status 400: {\"error\":\"send_too_fast\"}".to_string(),
+        Err(VkVideoLiveError::Status(
+            400,
+            VkVideoLiveError::detail(r#"{"error":"send_too_fast"}"#),
         )),
     ]))
     .await;
