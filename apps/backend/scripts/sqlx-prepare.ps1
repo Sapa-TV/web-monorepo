@@ -1,5 +1,6 @@
-# Regenerates sqlx offline metadata (.sqlx) after query or migration changes.
+# Regenerates or verifies sqlx offline metadata (.sqlx).
 # Rule: changed a query or a migration -> run `just sqlx-prepare` -> commit updated .sqlx.
+param([switch]$Check)
 $ErrorActionPreference = "Stop"
 
 $backendDir = Join-Path $PSScriptRoot ".."
@@ -20,7 +21,11 @@ try {
     sqlx migrate run
     if ($LASTEXITCODE -ne 0) { throw "sqlx migrate run failed" }
 
-    cargo sqlx prepare -- --all-targets
+    if ($Check) {
+        cargo sqlx prepare --check -- --all-targets
+    } else {
+        cargo sqlx prepare -- --all-targets
+    }
     if ($LASTEXITCODE -ne 0) { throw "cargo sqlx prepare failed" }
 } finally {
     Pop-Location

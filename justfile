@@ -6,6 +6,7 @@
 #   just gen      — generate OpenAPI spec to generated/openapi.json
 #   just gen-catalog — generate catalog contract spec, transport contract and TS types
 #   just sqlx-prepare — regenerate sqlx offline metadata (.sqlx) after query/migration changes
+#   just sqlx-check — verify sqlx offline metadata (.sqlx) is up to date
 #   just google-key — print GOOGLE_SERVICE_ACCOUNT_KEY_BASE64=... from secrets/google-sa.json
 #   just lint     — run custom ast-grep lints (own code only)
 #   just lint-test — run ast-grep rule tests (CI-ready)
@@ -15,7 +16,7 @@
 #   just astg-inspect — show why files/rules are scanned or skipped
 #   just astg-pat   — check an ast-grep pattern against Rust code from stdin
 #   just check-layers — check the crate dependency graph against arch/layers.json
-#   just check      — everything CI runs: layers, ast-grep, handlers, fmt, clippy, tests
+#   just check      — everything CI runs: layers, ast-grep, handlers, sqlx, fmt, clippy, tests
 #   just clippy-linux — clippy on Linux in Docker (Windows never compiles cfg(unix) code)
 
 set dotenv-load
@@ -49,6 +50,10 @@ gen-catalog path='generated/catalog.openapi.json':
 # Regenerate sqlx offline metadata (.sqlx): run after query or migration changes, then commit .sqlx
 sqlx-prepare:
     powershell -NoProfile -ExecutionPolicy Bypass -File apps/backend/scripts/sqlx-prepare.ps1
+
+# Verify sqlx offline metadata (.sqlx) is up to date without modifying it
+sqlx-check:
+    powershell -NoProfile -ExecutionPolicy Bypass -File apps/backend/scripts/sqlx-prepare.ps1 -Check
 
 # Print GOOGLE_SERVICE_ACCOUNT_KEY_BASE64=<...> for a key file (default: secrets/google-sa.json)
 google-key path='secrets/google-sa.json':
@@ -93,6 +98,7 @@ check-layers:
 
 # Run every check CI runs
 check: check-layers lint lint-test lint-handlers
+    just sqlx-check
     cargo fmt --all --check
     cargo clippy --workspace --all-targets
     cargo test --doc -p domain
